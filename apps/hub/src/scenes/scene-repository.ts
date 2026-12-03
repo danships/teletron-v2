@@ -52,6 +52,20 @@ export class SceneRepository {
         ...node,
         assignments: [...(node.assignments ?? []).filter((entry) => entry.instance !== instance), assignment],
       });
+      try {
+        const updatedNodes = await this.nodes.read();
+        const referenced = new Set(
+          updatedNodes.flatMap((entry) => (entry.assignments ?? []).map((item) => item.scene_version_id))
+        );
+        const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+        const retained = scene.versions.filter(
+          (item, index) =>
+            index >= scene.versions.length - 20 || referenced.has(item.id) || Date.parse(item.created_at) >= cutoff
+        );
+        if (retained.length !== scene.versions.length) await this.scenes.update({ ...scene, versions: retained });
+      } catch {
+        // Retaining extra history is safe after the assignment has been saved.
+      }
       return { ...assignment, scene: spec, changed: true };
     });
   }
