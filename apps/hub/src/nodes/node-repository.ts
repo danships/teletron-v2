@@ -6,7 +6,7 @@ export class NodeRepository {
   private queue: Promise<void> = Promise.resolve();
   constructor(private readonly repository: Repository<NodeRecord>) {}
 
-  private run<T>(command: () => Promise<T>): Promise<T> {
+  run<T>(command: () => Promise<T>): Promise<T> {
     const result = this.queue.then(command);
     this.queue = result.then(
       () => undefined,
@@ -15,13 +15,17 @@ export class NodeRepository {
     return result;
   }
 
-  private async read(): Promise<NodeRecord[]> {
+  async read(): Promise<NodeRecord[]> {
     const rows = await this.repository.getAll();
     return rows.map((row) => {
       const parsed = nodeSchema.safeParse(row);
       if (!parsed.success) throw new Error('Invalid stored node');
       return parsed.data;
     });
+  }
+
+  async save(node: NodeRecord): Promise<void> {
+    await this.repository.update(nodeSchema.parse(node));
   }
 
   async findByHash(
