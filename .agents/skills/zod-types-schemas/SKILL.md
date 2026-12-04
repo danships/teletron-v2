@@ -12,10 +12,8 @@ from those schemas so validation and static types cannot drift.
 
 - Protocol, manifest, module, and scene schemas belong in `packages/protocol`; applications import
   them rather than defining competing schemas.
-- `packages/protocol` is protected. Changes covered by an approved spec or plan are authorized;
-  do not ask Dan for additional approval. Follow the plan approval rule in `AGENTS.md`.
-- Read the current approved spec and acceptance cases before editing. If no approved spec covers
-  the schema change, write the required plan and stop for approval.
+- Follow `AGENTS.md` for project approval decisions, including protected paths. Read the applicable
+  spec and acceptance cases before editing.
 - Provider-response and process-configuration schemas belong to the app that owns that boundary
   unless the accepted design explicitly shares them.
 
