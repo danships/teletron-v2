@@ -65,7 +65,8 @@ describe('scene assignment acceptance', () => {
     const first = await repository.apply('wall', nodeId, 'hdmi', scene);
     expect(scenes.create.mock.invocationCallOrder[0]).toBeLessThan(nodes.update.mock.invocationCallOrder[0]!);
     expect(first.revision).toBe(1);
-    expect((await repository.apply('wall', nodeId, 'hdmi', scene)).revision).toBe(1);
+    const repeated = await repository.apply('wall', nodeId, 'hdmi', scene);
+    expect(repeated.revision).toBe(1);
     expect(nodes.update).toHaveBeenCalledTimes(1);
   });
   it('AT-D08: rejects invalid scenes and missing nodes before writing', async () => {

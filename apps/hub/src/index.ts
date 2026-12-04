@@ -14,8 +14,11 @@ async function main() {
     const listening = once(sessions.http, 'listening');
     sessions.http.listen(port);
     await listening;
-    const control = await startControlServer(path, database.nodes, async (id) =>
-      sessions.registry.closeByTokenId(id, 4002)
+    const control = await startControlServer(
+      path,
+      database.nodes,
+      async (id) => sessions.registry.closeByTokenId(id, 4002),
+      database.scenes
     );
     let stopping = false;
     const shutdown = () => {
