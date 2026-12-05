@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createConnection as connectSocket } from 'node:net';
 import path from 'node:path';
@@ -36,14 +36,9 @@ beforeAll(async () => {
   rows = await raw.addEntity(nodeEntity);
   directory = await mkdtemp(path.join(tmpdir(), 'teletron-control-'));
   socket = path.join(directory, 'hub.sock');
-  server = await startControlServer(
-    socket,
-    database.nodes,
-    async (id) => {
-      closed.push(id);
-    },
-    database.scenes
-  );
+  server = await startControlServer(socket, database.nodes, async (id) => {
+    closed.push(id);
+  });
 });
 afterAll(async () => {
   await server?.close();
@@ -56,40 +51,6 @@ afterAll(async () => {
 });
 
 describe('control acceptance', () => {
-  it('applies a validated scene through the CLI and control socket', async () => {
-    const created = await sendControlCommand(socket, { type: 'node.create', name: 'scene-wall', grants: [...grants] });
-    if (!created.ok || !('nodeId' in created)) throw new Error('create failed');
-    const file = path.join(directory, 'scene.json');
-    const scene = {
-      target: 'web',
-      theme: 'dark',
-      grid: { rows: 1, columns: 1, gap: 'small', padding: 'small' },
-      modules: [
-        {
-          id: 'clock',
-          mode: 'local',
-          placement: { row: 1, column: 1, rowSpan: 1, columnSpan: 1 },
-          component: {
-            type: 'text',
-            value: { type: 'clock', format: 'HH:mm' },
-            size: 'small',
-            weight: 'regular',
-            tone: 'default',
-          },
-        },
-      ],
-    };
-    await writeFile(file, JSON.stringify(scene));
-    const run = promisify(execFile);
-    const result = await run(process.execPath, ['apps/hub/dist/scene-cli.js', 'wall', created.nodeId, 'hdmi', file], {
-      env: { ...process.env, HUB_CONTROL_SOCKET: socket },
-    });
-    expect(JSON.parse(result.stdout)).toMatchObject({ ok: true, revision: 1 });
-    const stored = await rows.getAll();
-    expect(stored.find((entry) => entry.node_id === created.nodeId)).toMatchObject({
-      assignments: [{ instance: 'hdmi', revision: 1 }],
-    });
-  });
   it('AT-C01–C06: creates, stores hashes, rejects conflicts, revokes and replaces credentials', async () => {
     const log = vi.spyOn(console, 'log');
     const error = vi.spyOn(console, 'error');
@@ -109,17 +70,14 @@ describe('control acceptance', () => {
     ])
       expect(await sendControlCommand(socket, command)).toMatchObject({ ok: false });
     expect(JSON.stringify(await rows.getAll())).toBe(before);
-    const saved = stored.find((entry) => entry.node_id === created.nodeId) as { tokens: { id: string }[] };
+    const saved = stored[0] as { tokens: { id: string }[] };
     const tokenId = saved.tokens[0]!.id;
     const revoked = await sendControlCommand(socket, { type: 'node.revoke', nodeId: created.nodeId, tokenId });
     expect(revoked.ok).toBe(true);
     expect(JSON.stringify(revoked)).not.toContain(created.token);
     expect(closed).toEqual([tokenId]);
     const after = await rows.getAll();
-    const updated = after.find((entry) => entry.node_id === created.nodeId) as {
-      tokens: { revoked_at: string | null }[];
-    };
-    expect(updated.tokens[0]?.revoked_at).toEqual(expect.any(String));
+    expect((after[0] as { tokens: { revoked_at: string | null }[] }).tokens[0]?.revoked_at).toEqual(expect.any(String));
     for (const id of [tokenId, randomUUID()])
       expect(
         await sendControlCommand(socket, { type: 'node.revoke', nodeId: created.nodeId, tokenId: id })

@@ -3,8 +3,8 @@ import type { RawData, WebSocket } from 'ws';
 import { authenticate, type Connection } from './session-authenticator.js';
 import { ControlQueue } from './control-queue.js';
 import { heartbeat } from './heartbeat.js';
-import { envelope, errorFrame, inputError, route } from './message-router.js';
-type Context = Pick<Connection, 'nodes' | 'scenes' | 'registry' | 'generation' | 'log'> & {
+import { errorFrame, inputError, route } from './message-router.js';
+type Context = Pick<Connection, 'nodes' | 'registry' | 'generation' | 'log'> & {
   cleanup: ((id: string) => void) | undefined;
 };
 export function attach(socket: WebSocket, context: Context) {
@@ -64,17 +64,7 @@ function handle(data: RawData, binary: boolean, state: Connection) {
     return;
   }
   if (state.session) {
-    route(input, state.session, state.send, (address) => {
-      void state.nodes
-        .run(async () => {
-          const nodes = await state.nodes.read();
-          const node = nodes.find((item) => item.node_id === state.session?.nodeId);
-          if (!node || !state.scenes) return;
-          const scene = await state.scenes.assigned(node, address);
-          if (scene && !state.closed) state.send(envelope('display.scene.set', scene));
-        })
-        .catch(() => state.close(4008));
-    });
+    route(input, state.session, state.send);
     return;
   }
   if (state.started) {

@@ -9,8 +9,6 @@ import { createCredential } from '../nodes/node-credentials.js';
 import type { NodeRecord } from '../nodes/node-record.js';
 import { NodeRepository } from '../nodes/node-repository.js';
 import { createSessionServer } from './websocket-server.js';
-import { SceneRepository } from '../scenes/scene-repository.js';
-import type { SceneRecord } from '../scenes/scene-record.js';
 export function frame<T = Record<string, never>>(type: string, body: T = {} as T) {
   return { v: 1, id: randomUUID(), ts: Date.now(), type, body };
 }
@@ -20,23 +18,6 @@ const capability = {
   scope: 'local',
   parameters: { target: 'web', viewport: { width: 800, height: 600 } },
 };
-function makeScenes(nodes: NodeRepository) {
-  const sceneRows: SceneRecord[] = [];
-  const sceneStorage = {
-    getAll: vi.fn(async () => structuredClone(sceneRows)),
-    create: vi.fn(async (value: SceneRecord) => {
-      const saved = { ...value, id: randomUUID() };
-      sceneRows.push(saved);
-      return saved;
-    }),
-    update: vi.fn(async (value: SceneRecord) => {
-      const index = sceneRows.findIndex((row) => row.id === value.id);
-      sceneRows[index] = value;
-      return value;
-    }),
-  };
-  return new SceneRepository(nodes, sceneStorage as unknown as Repository<SceneRecord>);
-}
 export async function fixture() {
   const credential = createCredential(
     ['hdmi', 'other'].map((instance) => ({ type: 'display:web', instance, scope: 'local' }))
@@ -47,10 +28,9 @@ export async function fixture() {
     update: vi.fn<(value: NodeRecord) => Promise<NodeRecord>>(async (value: NodeRecord) => Object.assign(node, value)),
   };
   const nodes = new NodeRepository(storage as unknown as Repository<NodeRecord>);
-  const scenes = makeScenes(nodes);
   const cleanup: Mock<(id: string) => void> = vi.fn();
   const log: Mock<(entry: Record<string, string | number>) => void> = vi.fn();
-  const server = createSessionServer(nodes, { cleanup, log, scenes });
+  const server = createSessionServer(nodes, { cleanup, log });
   await new Promise<void>((resolve) => server.http.listen(0, '127.0.0.1', resolve));
   const address = server.http.address();
   if (!address || typeof address === 'string') throw new Error('No port');
@@ -88,7 +68,7 @@ export async function fixture() {
     executeCommand({ type: 'node.revoke', nodeId: node.node_id, tokenId: credential.record.id }, nodes, async (id) =>
       server.registry.closeByTokenId(id, 4002)
     );
-  return { ...server, connect, login, hello, revoke, reject, credential, node, nodes, scenes, storage, cleanup, log };
+  return { ...server, connect, login, hello, revoke, reject, credential, node, nodes, storage, cleanup, log };
 }
 export const closeCode = (promise: Promise<unknown[]>) => promise.then(([code]) => code);
 export async function request(socket: WebSocket, input: unknown) {

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { decodeJsonMessage, decodeSessionMessage } from '@teletron/protocol';
-import type { ErrorCode, DecodedSessionMessage, SessionMessage } from '@teletron/protocol';
+import type { ErrorCode, DecodedSessionMessage } from '@teletron/protocol';
 import type { Session } from './session-registry.js';
 export const envelope = (type: string, body: unknown, reference?: string) => ({
   v: 1,
@@ -17,12 +17,7 @@ export function inputError(code: ErrorCode, input: string) {
   return errorFrame(code, decoded.ok ? decoded.value.id : undefined);
 }
 const version = (value: DecodedSessionMessage) => (value.known ? value.message : value.envelope).v;
-export function route(
-  input: string,
-  session: Session,
-  send: (message: unknown) => void,
-  resync: (address: string) => void
-) {
+export function route(input: string, session: Session, send: (message: unknown) => void) {
   const decoded = decodeSessionMessage(input, 65_536);
   if (!decoded.ok) {
     send(inputError(decoded.error.code, input));
@@ -40,15 +35,6 @@ export function route(
   const message = value.message;
   if (message.type === 'ping') send(envelope('pong', {}, message.id));
   else if (message.type === 'display.state' || message.type === 'display.resync') {
-    displayMessage(message, session, send, resync);
+    if (!session.displayAddresses.includes(message.body.address)) send(errorFrame('FORBIDDEN', message.id));
   } else if (message.type !== 'pong') send(errorFrame('BAD_REQUEST', message.id));
-}
-function displayMessage(
-  message: Extract<SessionMessage, { type: 'display.state' | 'display.resync' }>,
-  session: Session,
-  send: (message: unknown) => void,
-  resync: (address: string) => void
-) {
-  if (!session.displayAddresses.includes(message.body.address)) send(errorFrame('FORBIDDEN', message.id));
-  else if (message.type === 'display.resync') resync(message.body.address);
 }

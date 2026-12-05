@@ -4,7 +4,6 @@ import { parseControlSocket } from '../config/control.js';
 import { executeCommand } from '../nodes/node-commands.js';
 import type { NodeRepository } from '../nodes/node-repository.js';
 import { commandSchema, MAX_BYTES } from './control-messages.js';
-import type { SceneRepository } from '../scenes/scene-repository.js';
 
 async function removeStale(path: string) {
   let entry;
@@ -29,12 +28,7 @@ async function removeStale(path: string) {
   await unlink(path);
 }
 
-function handle(
-  socket: Socket,
-  nodes: NodeRepository,
-  closeSession: (id: string) => Promise<void>,
-  scenes?: SceneRepository
-) {
+function handle(socket: Socket, nodes: NodeRepository, closeSession: (id: string) => Promise<void>) {
   let input = Buffer.alloc(0);
   let oversized = false;
   socket.on('error', () => undefined);
@@ -50,16 +44,7 @@ function handle(
         if (oversized || !text.endsWith('\n') || text.indexOf('\n') !== text.length - 1)
           throw new Error('Invalid frame');
         const command = commandSchema.parse(JSON.parse(text));
-        if (command.type === 'scene.apply') {
-          if (!scenes) throw new Error('Scene service unavailable');
-          const result = await scenes.apply(command.name, command.nodeId, command.instance, command.scene);
-          response = {
-            ok: true,
-            sceneId: result.scene_id,
-            versionId: result.scene_version_id,
-            revision: result.revision,
-          };
-        } else response = await executeCommand(command, nodes, closeSession);
+        response = await executeCommand(command, nodes, closeSession);
       } catch {
         /* Keep errors safe. */
       }
@@ -71,12 +56,11 @@ function handle(
 export async function startControlServer(
   path: string,
   nodes: NodeRepository,
-  closeSession: (id: string) => Promise<void>,
-  scenes?: SceneRepository
+  closeSession: (id: string) => Promise<void>
 ) {
   await parseControlSocket(path);
   await removeStale(path);
-  const server = createServer({ allowHalfOpen: true }, (socket) => handle(socket, nodes, closeSession, scenes));
+  const server = createServer({ allowHalfOpen: true }, (socket) => handle(socket, nodes, closeSession));
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(path, resolve);

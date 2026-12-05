@@ -1,13 +1,10 @@
 import { createHash } from 'node:crypto';
 import { classifyManifestGrants, decodeSessionMessage, negotiateProtocolVersion } from '@teletron/protocol';
 import type { NodeRepository } from '../nodes/node-repository.js';
-import type { SceneRepository } from '../scenes/scene-repository.js';
-import type { NodeRecord } from '../nodes/node-record.js';
 import { envelope, errorFrame } from './message-router.js';
 import type { Log, Session, SessionRegistry } from './session-registry.js';
 export type Connection = Pick<Session, 'id' | 'close'> & {
   nodes: NodeRepository;
-  scenes: SceneRepository | undefined;
   registry: SessionRegistry;
   log: Log;
   generation: string;
@@ -24,7 +21,7 @@ export async function authenticate(input: string, context: Connection) {
   const hello = decoded.value.message;
   const body = hello.body;
   const hash = createHash('sha256').update(body.token).digest('hex');
-  await context.nodes.authenticate(hash, async ({ node, token }) => {
+  await context.nodes.authenticate(hash, ({ node, token }) => {
     if (context.closed) return;
     if (node.node_id !== body.nodeId || node.name !== body.nodeName) throw new Error('Unauthorized');
     const protocol = negotiateProtocolVersion(body.protocol);
@@ -41,7 +38,6 @@ export async function authenticate(input: string, context: Connection) {
       nodeId: node.node_id,
       displayAddresses: classifyManifestGrants(body.manifest, displayGrants, node.name).granted,
       close: context.close,
-      send: context.send,
     };
     context.session = session;
     context.limit = Math.min(65_536, body.manifest.limits.maxJsonBytes);
@@ -62,14 +58,5 @@ export async function authenticate(input: string, context: Connection) {
       capabilities,
     };
     context.send(envelope('welcome', welcome, hello.id));
-    await replay(context, session, node, body.resume.sceneRev);
   });
-}
-async function replay(context: Connection, session: Session, node: NodeRecord, revision: number | null) {
-  for (const address of session.displayAddresses) {
-    const assigned = await context.scenes?.assigned(node, address);
-    if (assigned && assigned.sceneRev !== revision) context.send(envelope('display.scene.set', assigned));
-  }
-  if (!context.closed && context.registry.current(session.tokenId)?.id === session.id)
-    context.send(envelope('session.ready', {}));
 }
