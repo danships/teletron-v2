@@ -6,7 +6,7 @@ export class NodeRepository {
   private queue: Promise<void> = Promise.resolve();
   constructor(private readonly repository: Repository<NodeRecord>) {}
 
-  private run<T>(command: () => Promise<T>): Promise<T> {
+  run<T>(command: () => Promise<T>): Promise<T> {
     const result = this.queue.then(command);
     this.queue = result.then(
       () => undefined,
@@ -15,13 +15,17 @@ export class NodeRepository {
     return result;
   }
 
-  private async read(): Promise<NodeRecord[]> {
+  async read(): Promise<NodeRecord[]> {
     const rows = await this.repository.getAll();
     return rows.map((row) => {
       const parsed = nodeSchema.safeParse(row);
       if (!parsed.success) throw new Error('Invalid stored node');
       return parsed.data;
     });
+  }
+
+  async save(node: NodeRecord): Promise<void> {
+    await this.repository.update(nodeSchema.parse(node));
   }
 
   async findByHash(
@@ -40,13 +44,16 @@ export class NodeRepository {
     }
   }
 
-  authenticate(hash: string, accept: (record: { node: NodeRecord; token: TokenRecord }) => void): Promise<void> {
+  authenticate(
+    hash: string,
+    accept: (record: { node: NodeRecord; token: TokenRecord }) => void | Promise<void>
+  ): Promise<void> {
     if (this.pendingAuthentications >= 16) return Promise.reject(new Error('Authentication busy'));
     this.pendingAuthentications++;
     return this.run(async () => {
       const record = await this.findByHash(hash);
       if (record.status !== 'found') throw new Error('Unauthorized');
-      accept(record);
+      await accept(record);
     }).finally(() => {
       this.pendingAuthentications--;
     });

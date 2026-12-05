@@ -4,6 +4,7 @@ export type Session = {
   nodeId: string;
   displayAddresses: string[];
   close: (code: number) => void;
+  send: (message: unknown) => void;
 };
 export type Log = (entry: Record<string, string | number>) => void;
 export class SessionRegistry {
@@ -28,5 +29,15 @@ export class SessionRegistry {
   }
   closeByTokenId(id: string, code: number) {
     this.current(id)?.close(code);
+  }
+  publish(nodeId: string, address: string, message: unknown) {
+    for (const session of this.sessions.values()) {
+      if (session.nodeId === nodeId && session.displayAddresses.includes(address)) session.send(message);
+    }
+  }
+  closeDisplay(nodeId: string, address: string) {
+    for (const session of this.sessions.values()) {
+      if (session.nodeId === nodeId && session.displayAddresses.includes(address)) session.close(1012);
+    }
   }
 }
