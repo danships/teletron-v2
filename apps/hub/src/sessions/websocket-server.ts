@@ -12,8 +12,9 @@ export function createSessionServer(
 ) {
   const log = options.log ?? ((entry) => console.log(JSON.stringify(entry)));
   const registry = new SessionRegistry(log);
-  options.scenes?.onAssignment((nodeId, address, body) =>
-    registry.publish(nodeId, address, envelope('display.scene.set', body))
+  options.scenes?.onAssignment(
+    (nodeId, address, body) => registry.publish(nodeId, address, envelope('display.scene.set', body)),
+    (nodeId, address) => registry.closeDisplay(nodeId, address)
   );
   const generation = randomUUID();
   let stopping = false;

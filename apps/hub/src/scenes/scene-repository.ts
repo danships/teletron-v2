@@ -12,13 +12,15 @@ export class SceneRepository {
     address: string,
     body: { address: string; sceneRev: number; scene: Scene }
   ) => void = () => undefined;
+  private recover: (nodeId: string, address: string) => void = () => undefined;
   constructor(
     private readonly nodes: NodeRepository,
     private readonly scenes: Repository<SceneRecord>
   ) {}
 
-  onAssignment(publish: typeof this.publish) {
+  onAssignment(publish: typeof this.publish, recover: typeof this.recover = () => undefined) {
     this.publish = publish;
+    this.recover = recover;
   }
 
   async assigned(node: NodeRecord, address: string) {
@@ -57,12 +59,17 @@ export class SceneRepository {
       revision: (current?.revision ?? 0) + 1,
       updated_at: now,
     };
-    await this.nodes.save({
-      ...node,
-      assignments: [...(node.assignments ?? []).filter((entry) => entry.instance !== instance), assignment],
-    });
     const address = `${node.name}/${instance}`;
-    this.publish(node.node_id, address, { address, sceneRev: assignment.revision, scene: spec });
+    try {
+      await this.nodes.save({
+        ...node,
+        assignments: [...(node.assignments ?? []).filter((entry) => entry.instance !== instance), assignment],
+      });
+      this.publish(node.node_id, address, { address, sceneRev: assignment.revision, scene: spec });
+    } catch (error) {
+      this.recover(node.node_id, address);
+      throw error;
+    }
     await this.prune(scene);
     return { ...assignment, scene: spec, changed: true };
   }

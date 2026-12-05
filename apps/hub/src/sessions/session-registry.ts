@@ -35,4 +35,9 @@ export class SessionRegistry {
       if (session.nodeId === nodeId && session.displayAddresses.includes(address)) session.send(message);
     }
   }
+  closeDisplay(nodeId: string, address: string) {
+    for (const session of this.sessions.values()) {
+      if (session.nodeId === nodeId && session.displayAddresses.includes(address)) session.close(1012);
+    }
+  }
 }
