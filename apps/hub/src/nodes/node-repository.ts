@@ -44,13 +44,16 @@ export class NodeRepository {
     }
   }
 
-  authenticate(hash: string, accept: (record: { node: NodeRecord; token: TokenRecord }) => void): Promise<void> {
+  authenticate(
+    hash: string,
+    accept: (record: { node: NodeRecord; token: TokenRecord }) => void | Promise<void>
+  ): Promise<void> {
     if (this.pendingAuthentications >= 16) return Promise.reject(new Error('Authentication busy'));
     this.pendingAuthentications++;
     return this.run(async () => {
       const record = await this.findByHash(hash);
       if (record.status !== 'found') throw new Error('Unauthorized');
-      accept(record);
+      await accept(record);
     }).finally(() => {
       this.pendingAuthentications--;
     });

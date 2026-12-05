@@ -2,15 +2,35 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { sceneSchema, type Scene } from '@teletron/protocol';
 import type { Repository } from 'supersave';
-import type { NodeRepository } from '../nodes/node-repository.js';
 import type { NodeRecord } from '../nodes/node-record.js';
+import type { NodeRepository } from '../nodes/node-repository.js';
 import { sceneRecordSchema, type SceneRecord } from './scene-record.js';
 
 export class SceneRepository {
+  private publish: (
+    nodeId: string,
+    address: string,
+    body: { address: string; sceneRev: number; scene: Scene }
+  ) => void = () => undefined;
   constructor(
     private readonly nodes: NodeRepository,
     private readonly scenes: Repository<SceneRecord>
   ) {}
+
+  onAssignment(publish: typeof this.publish) {
+    this.publish = publish;
+  }
+
+  async assigned(node: NodeRecord, address: string) {
+    const instance = address.slice(node.name.length + 1);
+    const assignment = node.assignments?.find((item) => item.instance === instance);
+    if (!assignment) return undefined;
+    const rows = await this.scenes.getAll();
+    const scene = rows.map((row) => sceneRecordSchema.parse(row)).find((row) => row.id === assignment.scene_id);
+    const version = scene?.versions.find((item) => item.id === assignment.scene_version_id);
+    if (!version) throw new Error('Assigned scene unavailable');
+    return { address, sceneRev: assignment.revision, scene: version.spec };
+  }
 
   async apply(name: string, nodeId: string, instance: string, input: unknown) {
     const spec = sceneSchema.parse(input);
@@ -41,6 +61,8 @@ export class SceneRepository {
       ...node,
       assignments: [...(node.assignments ?? []).filter((entry) => entry.instance !== instance), assignment],
     });
+    const address = `${node.name}/${instance}`;
+    this.publish(node.node_id, address, { address, sceneRev: assignment.revision, scene: spec });
     await this.prune(scene);
     return { ...assignment, scene: spec, changed: true };
   }

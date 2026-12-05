@@ -9,7 +9,7 @@ async function main() {
   const port = parseHubPort(process.env['HUB_PORT']);
   const path = await parseControlSocket(process.env['HUB_CONTROL_SOCKET']);
   const database = await createDatabase(process.env['DATABASE_URL']);
-  const sessions = createSessionServer(database.nodes);
+  const sessions = createSessionServer(database.nodes, { scenes: database.scenes });
   try {
     const listening = once(sessions.http, 'listening');
     sessions.http.listen(port);

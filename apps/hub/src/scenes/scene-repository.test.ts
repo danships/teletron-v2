@@ -5,26 +5,7 @@ import { NodeRepository } from '../nodes/node-repository.js';
 import type { NodeRecord } from '../nodes/node-record.js';
 import type { SceneRecord } from './scene-record.js';
 import type { Repository } from 'supersave';
-
-const scene = {
-  target: 'web',
-  theme: 'dark',
-  grid: { rows: 1, columns: 1, gap: 'small', padding: 'small' },
-  modules: [
-    {
-      id: 'clock',
-      mode: 'local',
-      placement: { row: 1, column: 1, rowSpan: 1, columnSpan: 1 },
-      component: {
-        type: 'text',
-        value: { type: 'clock', format: 'HH:mm' },
-        size: 'small',
-        weight: 'regular',
-        tone: 'default',
-      },
-    },
-  ],
-};
+import { scene } from './scene.fixture.js';
 
 describe('scene assignment acceptance', () => {
   it('AT-D06, AT-D07, AT-D11: saves the version before the assignment and avoids duplicate revisions', async () => {
