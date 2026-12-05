@@ -1,0 +1,122 @@
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { sceneSchema, type Scene } from '@teletron/protocol';
+import type { Repository } from 'supersave';
+import type { NodeRecord } from '../nodes/node-record.js';
+import type { NodeRepository } from '../nodes/node-repository.js';
+import { sceneRecordSchema, type SceneRecord } from './scene-record.js';
+
+export class SceneRepository {
+  private publish: (
+    nodeId: string,
+    address: string,
+    body: { address: string; sceneRev: number; scene: Scene }
+  ) => void = () => undefined;
+  constructor(
+    private readonly nodes: NodeRepository,
+    private readonly scenes: Repository<SceneRecord>
+  ) {}
+
+  onAssignment(publish: typeof this.publish) {
+    this.publish = publish;
+  }
+
+  async assigned(node: NodeRecord, address: string) {
+    const instance = address.slice(node.name.length + 1);
+    const assignment = node.assignments?.find((item) => item.instance === instance);
+    if (!assignment) return undefined;
+    const rows = await this.scenes.getAll();
+    const scene = rows.map((row) => sceneRecordSchema.parse(row)).find((row) => row.id === assignment.scene_id);
+    const version = scene?.versions.find((item) => item.id === assignment.scene_version_id);
+    if (!version) throw new Error('Assigned scene unavailable');
+    return { address, sceneRev: assignment.revision, scene: version.spec };
+  }
+
+  async apply(name: string, nodeId: string, instance: string, input: unknown) {
+    const spec = sceneSchema.parse(input);
+    return this.nodes.run(() => this.applyValidated(name, nodeId, instance, spec));
+  }
+
+  private async applyValidated(name: string, nodeId: string, instance: string, spec: Scene) {
+    const nodes = await this.nodes.read();
+    const node = this.findDisplay(nodes, nodeId, instance);
+    const stored = await this.scenes.getAll();
+    const rows = stored.map((row) => sceneRecordSchema.parse(row));
+    let scene = rows.find((row) => row.name === name);
+    const current = node.assignments?.find((assignment) => assignment.instance === instance);
+    if (this.matchesCurrent(rows, scene, current, spec)) return { ...current!, scene: spec, changed: false };
+    const now = new Date().toISOString();
+    const saved = await this.saveVersion(name, scene, spec, now);
+    scene = saved.scene;
+    const version = saved.version;
+    if (!scene?.id) throw new Error('Scene has no storage ID');
+    const assignment = {
+      instance,
+      scene_id: scene.id,
+      scene_version_id: version.id,
+      revision: (current?.revision ?? 0) + 1,
+      updated_at: now,
+    };
+    await this.nodes.save({
+      ...node,
+      assignments: [...(node.assignments ?? []).filter((entry) => entry.instance !== instance), assignment],
+    });
+    const address = `${node.name}/${instance}`;
+    this.publish(node.node_id, address, { address, sceneRev: assignment.revision, scene: spec });
+    await this.prune(scene);
+    return { ...assignment, scene: spec, changed: true };
+  }
+
+  private matchesCurrent(
+    rows: SceneRecord[],
+    scene: SceneRecord | undefined,
+    current: NonNullable<NodeRecord['assignments']>[number] | undefined,
+    spec: Scene
+  ) {
+    const assigned = rows
+      .find((row) => row.id === current?.scene_id)
+      ?.versions.find((version) => version.id === current?.scene_version_id);
+    return !!current && scene?.id === current.scene_id && !!assigned && isDeepStrictEqual(assigned.spec, spec);
+  }
+
+  private findDisplay(nodes: NodeRecord[], nodeId: string, instance: string) {
+    const node = nodes.find((row) => row.node_id === nodeId);
+    if (
+      !node ||
+      !node.tokens.some(
+        (token) =>
+          token.revoked_at === null &&
+          token.grants.some((grant) => grant.type === 'display:web' && grant.instance === instance)
+      )
+    )
+      throw new Error('Display unavailable');
+    return node;
+  }
+
+  private async saveVersion(name: string, scene: SceneRecord | undefined, spec: Scene, now: string) {
+    let version = scene?.versions.at(-1);
+    if (scene && version && isDeepStrictEqual(version.spec, spec)) return { scene, version };
+    version = { id: randomUUID(), version: (version?.version ?? 0) + 1, spec, created_at: now };
+    const saved = scene
+      ? await this.scenes.update({ ...scene, versions: [...scene.versions, version] })
+      : await this.scenes.create(sceneRecordSchema.parse({ name, created_at: now, versions: [version] }));
+    return { scene: saved, version };
+  }
+
+  private async prune(scene: SceneRecord) {
+    try {
+      const updatedNodes = await this.nodes.read();
+      const referenced = new Set(
+        updatedNodes.flatMap((entry) => (entry.assignments ?? []).map((item) => item.scene_version_id))
+      );
+      const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+      const retained = scene.versions.filter(
+        (item, index) =>
+          index >= scene.versions.length - 20 || referenced.has(item.id) || Date.parse(item.created_at) >= cutoff
+      );
+      if (retained.length !== scene.versions.length) await this.scenes.update({ ...scene, versions: retained });
+    } catch {
+      // Retaining extra history is safe after the assignment has been saved.
+    }
+  }
+}

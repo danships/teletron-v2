@@ -9,13 +9,16 @@ async function main() {
   const port = parseHubPort(process.env['HUB_PORT']);
   const path = await parseControlSocket(process.env['HUB_CONTROL_SOCKET']);
   const database = await createDatabase(process.env['DATABASE_URL']);
-  const sessions = createSessionServer(database.nodes);
+  const sessions = createSessionServer(database.nodes, { scenes: database.scenes });
   try {
     const listening = once(sessions.http, 'listening');
     sessions.http.listen(port);
     await listening;
-    const control = await startControlServer(path, database.nodes, async (id) =>
-      sessions.registry.closeByTokenId(id, 4002)
+    const control = await startControlServer(
+      path,
+      database.nodes,
+      async (id) => sessions.registry.closeByTokenId(id, 4002),
+      database.scenes
     );
     let stopping = false;
     const shutdown = () => {
