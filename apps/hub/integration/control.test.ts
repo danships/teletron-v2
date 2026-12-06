@@ -13,6 +13,7 @@ import { nodeEntity } from '../src/db/schema/node.js';
 import { startControlServer } from '../src/control/control-server.js';
 import { sendControlCommand } from '../src/control/control-client.js';
 import { parseTestDatabaseUrl } from './test-database-url.js';
+import { scene } from '../src/scenes/scene.fixture.js';
 
 const base = parseTestDatabaseUrl(process.env['DATABASE_URL']);
 const name = `teletron_test_${randomUUID().replaceAll('-', '')}`;
@@ -26,6 +27,7 @@ let directory: string;
 let socket: string;
 let server: Awaited<ReturnType<typeof startControlServer>>;
 const closed: string[] = [];
+const run = promisify(execFile);
 
 beforeAll(async () => {
   const connection = await createConnection(base);
@@ -56,31 +58,11 @@ afterAll(async () => {
 });
 
 describe('control acceptance', () => {
-  it('applies a validated scene through the CLI and control socket', async () => {
+  it('applies a scene and reports safe CLI usage, input, validation and rejection errors', async () => {
     const created = await sendControlCommand(socket, { type: 'node.create', name: 'scene-wall', grants: [...grants] });
     if (!created.ok || !('nodeId' in created)) throw new Error('create failed');
     const file = path.join(directory, 'scene.json');
-    const scene = {
-      target: 'web',
-      theme: 'dark',
-      grid: { rows: 1, columns: 1, gap: 'small', padding: 'small' },
-      modules: [
-        {
-          id: 'clock',
-          mode: 'local',
-          placement: { row: 1, column: 1, rowSpan: 1, columnSpan: 1 },
-          component: {
-            type: 'text',
-            value: { type: 'clock', format: 'HH:mm' },
-            size: 'small',
-            weight: 'regular',
-            tone: 'default',
-          },
-        },
-      ],
-    };
     await writeFile(file, JSON.stringify(scene));
-    const run = promisify(execFile);
     const result = await run(process.execPath, ['apps/hub/dist/scene-cli.js', 'wall', created.nodeId, 'hdmi', file], {
       env: { ...process.env, HUB_CONTROL_SOCKET: socket },
     });
@@ -89,6 +71,23 @@ describe('control acceptance', () => {
     expect(stored.find((entry) => entry.node_id === created.nodeId)).toMatchObject({
       assignments: [{ instance: 'hdmi', revision: 1 }],
     });
+    const invoke = async (arguments_: string[]) =>
+      run(process.execPath, ['apps/hub/dist/scene-cli.js', ...arguments_], {
+        env: { ...process.env, HUB_CONTROL_SOCKET: socket },
+      }).catch((error: { stderr: string }) => error.stderr);
+    expect(await invoke([])).toContain('Usage:');
+    expect(await invoke(['wall', randomUUID(), 'hdmi', path.join(directory, 'missing')])).toContain(
+      'Cannot read scene file'
+    );
+    await writeFile(file, '{');
+    expect(await invoke(['wall', randomUUID(), 'hdmi', file])).toContain('Invalid scene JSON');
+    await writeFile(file, '{}');
+    expect(await invoke(['wall', randomUUID(), 'hdmi', file])).toContain('Invalid scene or command');
+    await writeFile(file, JSON.stringify(scene));
+    vi.spyOn(database.scenes, 'apply').mockRejectedValueOnce(new Error('private storage detail'));
+    const failure = await invoke(['wall', randomUUID(), 'hdmi', file]);
+    expect(failure).toBe('Scene command failed\n');
+    expect(await invoke(['wall', randomUUID(), 'hdmi', file])).toContain('Display unavailable');
   });
   it('AT-C01–C06: creates, stores hashes, rejects conflicts, revokes and replaces credentials', async () => {
     const log = vi.spyOn(console, 'log');
@@ -140,7 +139,6 @@ describe('control acceptance', () => {
     error.mockRestore();
   });
   it('prints CLI credentials once and keeps diagnostics on stderr', async () => {
-    const run = promisify(execFile);
     const result = await run(
       process.execPath,
       ['apps/hub/dist/node-cli.js', 'create', 'cli-wall', JSON.stringify(grants)],

@@ -4,7 +4,7 @@ import { parseControlSocket } from '../config/control.js';
 import { executeCommand } from '../nodes/node-commands.js';
 import type { NodeRepository } from '../nodes/node-repository.js';
 import { commandSchema, MAX_BYTES } from './control-messages.js';
-import type { SceneRepository } from '../scenes/scene-repository.js';
+import { DisplayUnavailable, type SceneRepository } from '../scenes/scene-repository.js';
 
 async function removeStale(path: string) {
   let entry;
@@ -60,8 +60,8 @@ function handle(
             revision: result.revision,
           };
         } else response = await executeCommand(command, nodes, closeSession);
-      } catch {
-        /* Keep errors safe. */
+      } catch (error) {
+        if (error instanceof DisplayUnavailable) response = { ok: false, error: 'Display unavailable' };
       }
       socket.end(`${JSON.stringify(response)}\n`);
     })();
