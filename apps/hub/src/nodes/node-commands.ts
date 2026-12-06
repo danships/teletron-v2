@@ -4,7 +4,7 @@ import { createCredential } from './node-credentials.js';
 import type { NodeRepository } from './node-repository.js';
 
 export async function executeCommand(
-  command: Command,
+  command: Exclude<Command, { type: 'scene.apply' }>,
   nodes: NodeRepository,
   closeTokenSession: (id: string) => Promise<void>
 ): Promise<Response> {
