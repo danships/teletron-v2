@@ -75,12 +75,16 @@ describe('scene assignment acceptance', () => {
   });
   it('AT-D06, AT-D07, AT-D11: saves the version before the assignment and avoids duplicate revisions', async () => {
     const { nodeId, nodes, scenes, repository } = makeRepository();
+    const publish = vi.fn();
+    repository.onAssignment(publish);
     const first = await repository.apply('wall', nodeId, 'hdmi', scene);
     expect(scenes.create.mock.invocationCallOrder[0]).toBeLessThan(nodes.update.mock.invocationCallOrder[0]!);
+    expect(nodes.update.mock.invocationCallOrder[0]).toBeLessThan(publish.mock.invocationCallOrder[0]!);
     expect(first.revision).toBe(1);
     const repeated = await repository.apply('wall', nodeId, 'hdmi', scene);
     expect(repeated.revision).toBe(1);
     expect(nodes.update).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenCalledTimes(1);
   });
   it('AT-D08: rejects invalid scenes and missing nodes before writing', async () => {
     const nodes = { getAll: vi.fn(async () => []), update: vi.fn() };
@@ -92,5 +96,24 @@ describe('scene assignment acceptance', () => {
     await expect(repository.apply('wall', randomUUID(), 'hdmi', scene)).rejects.toThrow();
     await expect(repository.apply('wall', randomUUID(), 'hdmi', {})).rejects.toThrow();
     expect(scenes.create).not.toHaveBeenCalled();
+  });
+  it('AT-D08: rejects ungranted displays and target mismatches without writing', async () => {
+    const { nodeId, nodes, scenes, repository } = makeRepository();
+    await expect(repository.apply('wall', nodeId, 'other', scene)).rejects.toThrow();
+    await expect(repository.apply('wall', nodeId, 'hdmi', { ...scene, target: 'pixel' })).rejects.toThrow();
+    expect(scenes.create).not.toHaveBeenCalled();
+    expect(nodes.update).not.toHaveBeenCalled();
+  });
+  it('AT-D06: keeps the prior assignment if the next assignment write fails', async () => {
+    const { nodeId, node, nodes, scenes, repository } = makeRepository();
+    const first = await repository.apply('wall', nodeId, 'hdmi', scene);
+    const changed = structuredClone(scene);
+    changed.grid.padding = 'large';
+    nodes.update.mockRejectedValueOnce(new Error('write failed'));
+    await expect(repository.apply('wall', nodeId, 'hdmi', changed)).rejects.toThrow();
+    expect(node).toMatchObject({ assignments: [{ scene_version_id: first.scene_version_id, revision: 1 }] });
+    const retry = await repository.apply('wall', nodeId, 'hdmi', changed);
+    expect(retry.revision).toBe(2);
+    expect(scenes.update).toHaveBeenCalledTimes(1);
   });
 });
