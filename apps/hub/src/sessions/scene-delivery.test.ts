@@ -77,6 +77,9 @@ it('replays before ready, delivers live changes, and resyncs only granted addres
     await f.scenes.apply('wall', f.node.node_id, 'hdmi', next);
     const live = await message;
     expect(JSON.parse(String(live[0]))).toMatchObject({ type: 'display.scene.set', body: { sceneRev: 2 } });
+    socket.send(
+      JSON.stringify(frame('display.state', { address: 'pi/hdmi', sceneRev: 1, dataRevisions: [], cached: true }))
+    );
     const replay = once(socket, 'message');
     socket.send(JSON.stringify(frame('display.resync', { address: 'pi/hdmi' })));
     const resynced = await replay;
@@ -91,6 +94,36 @@ it('replays before ready, delivers live changes, and resyncs only granted addres
     reconnect.send(JSON.stringify(hello));
     while (!frames.includes('session.ready')) await once(reconnect, 'message');
     expect(frames).toEqual(['welcome', 'session.ready']);
+    reconnect.close();
+  } finally {
+    await f.close();
+  }
+});
+it('AT-D11: closes an online session after a lost assignment response and recovers on reconnect', async () => {
+  const f = await fixture();
+  try {
+    const socket = await f.connect();
+    const frames: string[] = [];
+    socket.on('message', (data) => frames.push(JSON.parse(String(data)).type));
+    socket.send(JSON.stringify(f.hello()));
+    while (!frames.includes('session.ready')) await once(socket, 'message');
+    f.storage.update.mockImplementationOnce(async (node) => {
+      Object.assign(f.node, node);
+      throw new Error('lost response');
+    });
+    const closed = once(socket, 'close');
+    await expect(f.scenes.apply('wall', f.node.node_id, 'hdmi', scene)).rejects.toThrow();
+    const close = await closed;
+    expect(close[0]).toBe(1012);
+    const retry = await f.scenes.apply('wall', f.node.node_id, 'hdmi', scene);
+    expect(retry).toMatchObject({ revision: 1, changed: false });
+    const reconnect = await f.connect();
+    const received: { type: string; body: { sceneRev?: number } }[] = [];
+    reconnect.on('message', (data) => received.push(JSON.parse(String(data))));
+    reconnect.send(JSON.stringify(f.hello()));
+    while (!received.some((item) => item.type === 'session.ready')) await once(reconnect, 'message');
+    expect(received.map((item) => item.type)).toEqual(['welcome', 'display.scene.set', 'session.ready']);
+    expect(received[1]?.body.sceneRev).toBe(1);
     reconnect.close();
   } finally {
     await f.close();
