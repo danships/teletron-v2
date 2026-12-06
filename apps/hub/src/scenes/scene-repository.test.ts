@@ -48,6 +48,17 @@ function makeRepository() {
   return { nodeId, node, nodes, scenes, repository };
 }
 describe('scene assignment acceptance', () => {
+  it('AT-D06 and AT-D11: closes on a failed assignment and reuses the saved version on retry', async () => {
+    const { nodeId, nodes, scenes, repository } = makeRepository();
+    nodes.update.mockRejectedValueOnce(new Error('write failed'));
+    const close = vi.fn();
+    repository.onAssignment(vi.fn(), close);
+    await expect(repository.apply('wall', nodeId, 'hdmi', scene)).rejects.toThrow();
+    expect(close).toHaveBeenCalledWith(nodeId, 'display/hdmi');
+    const retried = await repository.apply('wall', nodeId, 'hdmi', scene);
+    expect(retried.revision).toBe(1);
+    expect(scenes.create).toHaveBeenCalledTimes(1);
+  });
   it('AT-D11: closes the display on an uncertain saved assignment before an equal retry', async () => {
     const { nodeId, node, nodes, scenes, repository } = makeRepository();
     nodes.update.mockImplementationOnce(async (value) => {
