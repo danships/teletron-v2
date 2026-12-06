@@ -5,6 +5,8 @@ import { SuperSave } from 'supersave';
 import { nodeEntity } from '../src/db/schema/node.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase } from '../src/db/database.js';
+import { sceneEntity } from '../src/db/schema/scene.js';
+import { scene } from '../src/scenes/scene.fixture.js';
 
 const base = parseTestDatabaseUrl(process.env['DATABASE_URL']);
 const databaseName = `teletron_test_${randomUUID().replaceAll('-', '')}`;
@@ -45,6 +47,31 @@ afterAll(async () => {
 });
 
 describe('node persistence acceptance', () => {
+  it('AT-D05 and AT-D07: retains assignments and immutable scene versions after reconnect', async () => {
+    const input = node('scene-display', '9');
+    await database.nodes.create(input);
+    const first = await database.scenes.apply('wall', input.node_id, 'hdmi', scene);
+    const changed = structuredClone(scene);
+    changed.grid.padding = 'large';
+    const second = await database.scenes.apply('wall', input.node_id, 'hdmi', changed);
+    expect(second.revision).toBe(2);
+    expect(second.scene_version_id).not.toBe(first.scene_version_id);
+    await database.close();
+    database = await createDatabase(url.href);
+    const found = await database.nodes.findByHash(input.tokens[0]!.token_hash);
+    if (found.status !== 'found') throw new Error('Node not found');
+    expect(found.node.assignments).toContainEqual(
+      expect.objectContaining({ instance: 'hdmi', revision: 2, scene_version_id: second.scene_version_id })
+    );
+    const scenes = await injected.addEntity(sceneEntity);
+    const records = await scenes.getAll();
+    expect(records.find((entry) => entry.name === 'wall')).toMatchObject({
+      versions: [
+        { id: first.scene_version_id, version: 1, spec: scene },
+        { id: second.scene_version_id, version: 2, spec: changed },
+      ],
+    });
+  });
   it('AT-D01: preserves the full node and token after reconnect', async () => {
     const input = node('display-one', 'a');
     await database.nodes.create(input);
