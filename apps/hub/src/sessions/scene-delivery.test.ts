@@ -115,6 +115,8 @@ it('AT-D11: closes an online session after a lost assignment response and recove
     await expect(f.scenes.apply('wall', f.node.node_id, 'hdmi', scene)).rejects.toThrow();
     const close = await closed;
     expect(close[0]).toBe(1012);
+    f.storage.getAll.mockRejectedValueOnce(new Error('reread unavailable'));
+    await expect(f.scenes.apply('wall', f.node.node_id, 'hdmi', scene)).rejects.toThrow();
     const retry = await f.scenes.apply('wall', f.node.node_id, 'hdmi', scene);
     expect(retry).toMatchObject({ revision: 1, changed: false });
     const reconnect = await f.connect();

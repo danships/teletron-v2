@@ -56,6 +56,7 @@ export class SceneRepository {
       revision: (current?.revision ?? 0) + 1,
       updated_at: now,
     };
+    await this.validateReference(assignment.scene_id, assignment.scene_version_id);
     const address = `${node.name}/${instance}`;
     try {
       await this.nodes.save({
@@ -69,6 +70,12 @@ export class SceneRepository {
     }
     await this.prune(scene);
     return { ...assignment, scene: spec, changed: true };
+  }
+
+  private async validateReference(sceneId: string, versionId: string) {
+    const persisted = await this.scenes.getAll();
+    const referenced = persisted.map((entry) => sceneRecordSchema.parse(entry)).find((entry) => entry.id === sceneId);
+    if (!referenced?.versions.some((entry) => entry.id === versionId)) throw new Error('Assigned scene unavailable');
   }
 
   private matchesCurrent(

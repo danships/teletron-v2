@@ -48,6 +48,21 @@ function makeRepository() {
   return { nodeId, node, nodes, scenes, repository };
 }
 describe('scene assignment acceptance', () => {
+  it.each(['scene', 'version'])('AT-D09: rejects a missing %s before the node write', async (missing) => {
+    const { nodeId, nodes, scenes, repository } = makeRepository();
+    const original = scenes.getAll.getMockImplementation()!;
+    scenes.getAll.mockImplementation(async () => {
+      const rows = await original();
+      if (rows.length === 0) return rows;
+      if (missing === 'scene') return [];
+      return rows.map((row) => ({
+        ...(row as SceneRecord),
+        versions: [{ ...(row as SceneRecord).versions[0]!, id: randomUUID() }],
+      }));
+    });
+    await expect(repository.apply('wall', nodeId, 'hdmi', scene)).rejects.toThrow();
+    expect(nodes.update).not.toHaveBeenCalled();
+  });
   it('AT-D06 and AT-D11: closes on a failed assignment and reuses the saved version on retry', async () => {
     const { nodeId, nodes, scenes, repository } = makeRepository();
     nodes.update.mockRejectedValueOnce(new Error('write failed'));
