@@ -1,3 +1,4 @@
+const clock = { type: 'clock', format: 'HH:mm' };
 export const scene = {
   target: 'web',
   theme: 'dark',
@@ -7,13 +8,7 @@ export const scene = {
       id: 'clock',
       mode: 'local',
       placement: { row: 1, column: 1, rowSpan: 1, columnSpan: 1 },
-      component: {
-        type: 'text',
-        value: { type: 'clock', format: 'HH:mm' },
-        size: 'small',
-        weight: 'regular',
-        tone: 'default',
-      },
+      component: { type: 'text', value: clock, size: 'small', weight: 'regular', tone: 'default' },
     },
   ],
 };

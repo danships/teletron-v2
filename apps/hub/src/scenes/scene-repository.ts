@@ -1,17 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { sceneSchema, type Scene } from '@teletron/protocol';
+import { sceneSchema, type Scene, type DisplaySceneSetBody } from '@teletron/protocol';
 import type { Repository } from 'supersave';
 import type { NodeRecord } from '../nodes/node-record.js';
 import type { NodeRepository } from '../nodes/node-repository.js';
 import { sceneRecordSchema, type SceneRecord } from './scene-record.js';
+export class DisplayUnavailable extends Error {}
 
 export class SceneRepository {
-  private publish: (
-    nodeId: string,
-    address: string,
-    body: { address: string; sceneRev: number; scene: Scene }
-  ) => void = () => undefined;
+  private publish: (nodeId: string, address: string, body: DisplaySceneSetBody) => void = () => undefined;
   private recover: (nodeId: string, address: string) => void = () => undefined;
   constructor(
     private readonly nodes: NodeRepository,
@@ -96,7 +93,7 @@ export class SceneRepository {
           token.grants.some((grant) => grant.type === 'display:web' && grant.instance === instance)
       )
     )
-      throw new Error('Display unavailable');
+      throw new DisplayUnavailable('Display unavailable');
     return node;
   }
 
