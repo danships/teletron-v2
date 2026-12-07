@@ -25,7 +25,7 @@ Everything you need is in this repo. Read these before you start:
 ## Workflow
 
 1. Find the current slice in the roadmap and its spec.
-2. No approved spec? Write a plan with the spec template (files, concepts, tables, protocol messages, dependencies, non-goals). Then stop and wait for approval.
+2. If no approved spec covers the work and neither a direct request nor existing approval settles the needed design and scope, write a plan with the spec template (files, concepts, tables, protocol messages, dependencies, non-goals) and stop for a plan decision.
 3. Do a reuse-vs-build round. Record it as an ADR with status `Proposed`.
 4. Write the acceptance tests first. Do not weaken, skip or remove them.
 5. Implement inside the spec. Do not touch non-goals.
@@ -48,7 +48,7 @@ Dan's approval of a spec or plan authorizes all changes it includes, including c
 
 Link the approved spec or plan in the PR description and identify protected-path changes. Agents and reviewers must use that approval rather than request it again. A direct request from Dan also authorizes the changes needed to carry out that request, including changes to these rules.
 
-Ask for approval only when work adds scope or changes an approved design or acceptance criteria. Writing a new plan does not approve it. Do not relax `eslint.config.mjs`, `.dependency-cruiser.cjs` or `scripts/check-pr-size.sh`.
+A direct implementation request or an approved spec or plan authorizes the work it covers, including protected paths, routine formatting, type checks, tests, commits, pushes on the assigned branch, and opening or updating its PR. Use normal sandboxed commands for routine work and escalate only the specific command blocked by an actual sandbox restriction. Ask for approval for scope expansion, changes to accepted design or acceptance criteria, ADR conflicts, or a merge. Writing a new plan does not approve it. Do not relax `eslint.config.mjs`, `.dependency-cruiser.cjs` or `scripts/check-pr-size.sh`.
 
 ## Rules
 
