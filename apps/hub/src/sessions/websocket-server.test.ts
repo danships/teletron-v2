@@ -56,7 +56,7 @@ it('AT-H03/H04 welcomes canonical identity and exact grants, denying scope escal
     capabilities: { granted: ['pi/hdmi'], rejected: ['pi/other', 'pi/shared'] },
   });
   expect(f.registry.current(f.credential.record.id)?.displayAddresses).toEqual(['pi/hdmi']);
-  f.credential.record.grants[0]!.type = 'sensor:temperature';
+  f.node.tokens[0]!.grants[0]!.type = 'sensor:temperature';
   hello.body.manifest.capabilities.push({ ...hello.body.manifest.capabilities[0]!, type: 'sensor:temperature' });
   const denied = await f.login(hello);
   const forbidden = await request(denied, frame('display.resync', { address: 'pi/hdmi' }));

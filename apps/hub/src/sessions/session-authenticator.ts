@@ -35,17 +35,28 @@ export async function authenticate(input: string, context: Connection) {
     }
     const capabilities = classifyManifestGrants(body.manifest, token.grants, node.name);
     const displayGrants = token.grants.filter((grant) => grant.type === 'display:web');
+    const displayAddresses = classifyManifestGrants(body.manifest, displayGrants, node.name).granted;
+    const instances = displayAddresses.map((address) => address.slice(node.name.length + 1));
+    const maxJsonBytes = Math.min(65_536, body.manifest.limits.maxJsonBytes);
+    try {
+      await context.nodes.rememberDisplayLimits(node, instances, body.manifest.limits.maxJsonBytes);
+    } catch {
+      context.log({ event: 'display-limit-save-failed', nodeId: node.node_id, sessionId: context.id });
+      context.close(4008);
+      return;
+    }
+    if (context.closed) return;
     const session: Session = {
       id: context.id,
       tokenId: token.id,
       nodeId: node.node_id,
-      displayAddresses: classifyManifestGrants(body.manifest, displayGrants, node.name).granted,
+      displayAddresses,
       close: context.close,
       send: context.send,
-      maxJsonBytes: Math.min(65_536, body.manifest.limits.maxJsonBytes),
+      maxJsonBytes,
     };
     context.session = session;
-    context.limit = Math.min(65_536, body.manifest.limits.maxJsonBytes);
+    context.limit = maxJsonBytes;
     context.ready();
     context.registry.install(session);
     const welcome = {
@@ -57,7 +68,7 @@ export async function authenticate(input: string, context: Connection) {
       hubTime: Date.now(),
       heartbeat: { intervalMs: 10_000, timeoutMs: 25_000 },
       limits: {
-        maxJsonBytes: Math.min(65_536, body.manifest.limits.maxJsonBytes),
+        maxJsonBytes,
         maxBinaryBytes: Math.min(65_536, body.manifest.limits.maxBinaryBytes),
       },
       capabilities,

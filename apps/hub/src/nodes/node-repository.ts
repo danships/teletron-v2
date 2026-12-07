@@ -28,6 +28,22 @@ export class NodeRepository {
     await this.repository.update(nodeSchema.parse(node));
   }
 
+  // Called within the authentication command queue, using its current node record.
+  async rememberDisplayLimits(node: NodeRecord, instances: string[], maxJsonBytes: number): Promise<void> {
+    const limits = node.display_limits ?? [];
+    const changed = instances.filter(
+      (instance) => limits.find((limit) => limit.instance === instance)?.max_json_bytes !== maxJsonBytes
+    );
+    if (changed.length === 0) return;
+    await this.save({
+      ...node,
+      display_limits: [
+        ...limits.filter((limit) => !changed.includes(limit.instance)),
+        ...changed.map((instance) => ({ instance, max_json_bytes: maxJsonBytes })),
+      ],
+    });
+  }
+
   async findByHash(
     hash: string
   ): Promise<{ status: 'unauthorized' } | { status: 'found'; node: NodeRecord; token: TokenRecord }> {

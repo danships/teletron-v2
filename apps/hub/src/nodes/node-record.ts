@@ -1,4 +1,11 @@
-import { nodeIdSchema, nodeNameSchema, tokenGrantSchema, tokenIdSchema } from '@teletron/protocol';
+import {
+  capabilityInstanceSchema,
+  nodeIdSchema,
+  nodeNameSchema,
+  receiveLimitsSchema,
+  tokenGrantSchema,
+  tokenIdSchema,
+} from '@teletron/protocol';
 import { z } from 'zod';
 
 const timestamp = z.iso.datetime();
@@ -16,6 +23,12 @@ export const nodeSchema = z
     name: nodeNameSchema,
     created_at: timestamp,
     tokens: z.array(tokenSchema).min(1),
+    display_limits: z
+      .array(
+        z.strictObject({ instance: capabilityInstanceSchema, max_json_bytes: receiveLimitsSchema.shape.maxJsonBytes })
+      )
+      .refine((limits) => new Set(limits.map((entry) => entry.instance)).size === limits.length)
+      .optional(),
     assignments: z
       .array(
         z.strictObject({

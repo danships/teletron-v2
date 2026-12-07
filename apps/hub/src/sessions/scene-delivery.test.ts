@@ -180,10 +180,11 @@ it('rejects assignments that exceed a connected display receive limit', async ()
     hello.body.manifest.limits.maxJsonBytes = 1024;
     socket.send(JSON.stringify(hello));
     while (!frames.includes('session.ready')) await once(socket, 'message');
+    const priorWrites = f.storage.update.mock.calls.length;
     const large = structuredClone(scene);
     large.modules[0]!.component.value = { type: 'literal', value: 'x'.repeat(1000) } as never;
     await expect(f.scenes.apply('wall', f.node.node_id, 'hdmi', large)).rejects.toThrow();
-    expect(f.storage.update).not.toHaveBeenCalled();
+    expect(f.storage.update).toHaveBeenCalledTimes(priorWrites);
     socket.close();
   } finally {
     await f.close();

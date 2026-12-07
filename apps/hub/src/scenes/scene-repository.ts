@@ -102,7 +102,8 @@ export class SceneRepository {
       body: { address: `${node.name}/${instance}`, sceneRev: Number.MAX_SAFE_INTEGER, scene: spec },
     };
     const bytes = Buffer.byteLength(JSON.stringify(frame));
-    if (bytes > 65_536 || !this.canReceive(node.node_id, frame.body.address, bytes))
+    const lastReported = node.display_limits?.find((limit) => limit.instance === instance)?.max_json_bytes;
+    if (bytes > Math.min(65_536, lastReported ?? 65_536) || !this.canReceive(node.node_id, frame.body.address, bytes))
       throw new Error('Scene frame too large');
   }
 
