@@ -20,7 +20,7 @@
     "lint:deps": "depcruise apps packages --config .dependency-cruiser.cjs",
     "format": "prettier --write . && eslint --fix .",
     "test": "tsc -b && vitest run",
-    "test:watch": "vitest",
+    "test:watch": "tsc -b && vitest",
     "check": "pnpm run typecheck && pnpm run lint && pnpm run test"
   },
   "devDependencies": {

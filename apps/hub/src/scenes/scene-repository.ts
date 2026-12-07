@@ -59,18 +59,15 @@ export class SceneRepository {
   private async applyValidated(name: string, nodeId: string, instance: string, spec: Scene) {
     const nodes = await this.nodes.read();
     const node = this.findDisplay(nodes, nodeId, instance);
-    const stored = await this.scenes.getAll();
-    const rows = stored.map((row) => sceneRecordSchema.parse(row));
-    let scene = rows.find((row) => row.name === name);
+    const rows = await this.scenes.getAll();
+    const previous = rows.map((row) => sceneRecordSchema.parse(row)).find((row) => row.name === name);
     const current = node.assignments?.find((assignment) => assignment.instance === instance);
     const address = `${node.name}/${instance}`;
-    if (this.matchesCurrent(rows, scene, current, spec)) return { ...current!, address, scene: spec, changed: false };
+    if (this.matchesCurrent(previous, current, spec)) return { ...current!, address, scene: spec, changed: false };
     this.validateFrame(node, instance, spec);
     const now = new Date().toISOString();
-    const saved = await this.saveVersion(name, scene, spec, now);
-    scene = saved.scene;
-    const version = saved.version;
-    if (!scene?.id) throw new Error('Scene has no storage ID');
+    const { scene, version } = await this.saveVersion(name, previous, spec, now);
+    if (!scene.id) throw new Error('Scene has no storage ID');
     const assignment = {
       instance,
       scene_id: scene.id,
@@ -79,15 +76,17 @@ export class SceneRepository {
       updated_at: now,
     };
     await this.validateReference(assignment.scene_id, assignment.scene_version_id);
+    let persisted = false;
     try {
       await this.nodes.save({
         ...node,
         assignments: [...(node.assignments ?? []).filter((entry) => entry.instance !== instance), assignment],
       });
+      persisted = true;
       this.publish(node.node_id, address, { address, sceneRev: assignment.revision, scene: spec });
     } catch (error) {
       this.recover(node.node_id, address);
-      throw error;
+      if (!persisted) throw error;
     }
     await this.prune(scene);
     return { ...assignment, address, scene: spec, changed: true };
@@ -114,28 +113,23 @@ export class SceneRepository {
   }
 
   private matchesCurrent(
-    rows: SceneRecord[],
     scene: SceneRecord | undefined,
     current: NonNullable<NodeRecord['assignments']>[number] | undefined,
     spec: Scene
   ) {
-    const assigned = rows
-      .find((row) => row.id === current?.scene_id)
-      ?.versions.find((version) => version.id === current?.scene_version_id);
-    return !!current && scene?.id === current.scene_id && !!assigned && isDeepStrictEqual(assigned.spec, spec);
+    if (!scene || !current || scene.id !== current.scene_id) return false;
+    const assigned = scene.versions.find((version) => version.id === current.scene_version_id);
+    return !!assigned && isDeepStrictEqual(assigned.spec, spec);
   }
 
   private findDisplay(nodes: NodeRecord[], nodeId: string, instance: string) {
     const node = nodes.find((row) => row.node_id === nodeId);
-    if (
-      !node ||
-      !node.tokens.some(
-        (token) =>
-          token.revoked_at === null &&
-          token.grants.some((grant) => grant.type === 'display:web' && grant.instance === instance)
-      )
-    )
-      throw new DisplayUnavailable('Display unavailable');
+    const granted = node?.tokens.some(
+      (token) =>
+        token.revoked_at === null &&
+        token.grants.some((grant) => grant.type === 'display:web' && grant.instance === instance)
+    );
+    if (!node || !granted) throw new DisplayUnavailable('Display unavailable');
     return node;
   }
 
