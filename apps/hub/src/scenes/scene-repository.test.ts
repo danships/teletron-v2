@@ -64,11 +64,16 @@ describe('scene assignment acceptance', () => {
   });
   it('AT-D06, AT-D07, AT-D11: saves the version before the assignment and avoids duplicate revisions', async () => {
     const { nodeId, nodes, scenes, repository } = makeRepository();
+    const recover = vi.fn();
+    repository.onAssignment(() => {
+      throw new Error('publication failed');
+    }, recover);
     const first = await repository.apply('wall', nodeId, 'hdmi', scene);
+    expect(first).toMatchObject({ scene_id: 'scene-storage', scene_version_id: expect.any(String), revision: 1 });
+    expect(recover).toHaveBeenCalledWith(nodeId, 'display/hdmi');
     expect(scenes.create.mock.invocationCallOrder[0]).toBeLessThan(nodes.update.mock.invocationCallOrder[0]!);
-    expect(first.revision).toBe(1);
     const repeated = await repository.apply('wall', nodeId, 'hdmi', scene);
-    expect(repeated.revision).toBe(1);
+    expect(repeated).toMatchObject({ ...first, changed: false });
     expect(nodes.update).toHaveBeenCalledTimes(1);
   });
   it('AT-D08: rejects invalid scenes and missing nodes before writing', async () => {
