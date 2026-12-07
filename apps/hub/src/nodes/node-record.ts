@@ -16,6 +16,17 @@ export const nodeSchema = z
     name: nodeNameSchema,
     created_at: timestamp,
     tokens: z.array(tokenSchema).min(1),
+    assignments: z
+      .array(
+        z.strictObject({
+          instance: z.string(),
+          scene_id: z.string(),
+          scene_version_id: z.string(),
+          revision: z.number().int().positive(),
+          updated_at: timestamp,
+        })
+      )
+      .optional(),
   })
   .refine((node) => node.tokens.filter((token) => token.revoked_at === null).length <= 1)
   .refine((node) => new Set(node.tokens.map((token) => token.id)).size === node.tokens.length)

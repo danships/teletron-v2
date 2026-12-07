@@ -3,6 +3,8 @@ import { parseDatabaseUrl } from '../config/database.js';
 import { NodeRepository } from '../nodes/node-repository.js';
 import type { NodeRecord } from '../nodes/node-record.js';
 import { nodeEntity } from './schema/node.js';
+import { sceneEntity } from './schema/scene.js';
+import type { SceneRecord } from '../scenes/scene-record.js';
 
 export async function createDatabase(value: string | undefined) {
   const url = parseDatabaseUrl(value);
@@ -14,7 +16,9 @@ export async function createDatabase(value: string | undefined) {
   }
   try {
     const repository = await database.addEntity<NodeRecord>(nodeEntity);
-    return { nodes: new NodeRepository(repository), close: () => database.close() };
+    const nodes = new NodeRepository(repository);
+    await database.addEntity<SceneRecord>(sceneEntity);
+    return { nodes, close: () => database.close() };
   } catch {
     await database.close();
     throw new Error('Database initialization failed');
