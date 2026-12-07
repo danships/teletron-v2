@@ -35,6 +35,7 @@ export async function startRendererServer(port: number, state: ReturnType<typeof
       response.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive' });
       const queue: { blocked: boolean; pending?: RenderState } = { blocked: !response.write(event(state.current())) };
       clients.set(response, queue);
+      console.log(`Renderer clients: ${clients.size}`);
       response.on('drain', () => {
         queue.blocked = false;
         if (queue.pending) {
@@ -43,7 +44,10 @@ export async function startRendererServer(port: number, state: ReturnType<typeof
           queue.blocked = !response.write(event(next));
         }
       });
-      response.on('close', () => clients.delete(response));
+      response.on('close', () => {
+        clients.delete(response);
+        console.log(`Renderer clients: ${clients.size}`);
+      });
       return;
     }
     if (request.url === '/') return void response.writeHead(200, { 'Content-Type': 'text/html' }).end(shell);
@@ -60,6 +64,7 @@ export async function startRendererServer(port: number, state: ReturnType<typeof
   });
   server.on('close', unsubscribe);
   await new Promise<void>((resolve, reject) => server.once('error', reject).listen(port, '127.0.0.1', resolve));
+  console.log(`Renderer listening on 127.0.0.1:${(server.address() as AddressInfo).port}`);
   return {
     address: () => server.address() as AddressInfo,
     close: () => {

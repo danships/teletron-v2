@@ -165,10 +165,20 @@ it('AT-R09 and AT-R08 publish cached state offline until the hub session is read
   expect(first).not.toContain(token);
   f.hub.open();
   f.hub.welcome();
+  f.hub.scene(3);
+  const replayChunk = await reader.read();
+  const replay = decoder.decode(replayChunk.value);
+  expect(replay).toContain('"sceneRev":3');
+  expect(replay).toContain('"offline":true');
   f.hub.frame('session.ready');
   const readyChunk = await reader.read();
   const ready = decoder.decode(readyChunk.value);
   expect(ready).toContain('"offline":false');
+  f.hub.close(4004);
+  const offlineChunk = await reader.read();
+  const offline = decoder.decode(offlineChunk.value);
+  expect(offline).toContain('"offline":true');
+  expect(offline).toContain('"sceneRev":3');
   await reader.cancel();
 });
 
