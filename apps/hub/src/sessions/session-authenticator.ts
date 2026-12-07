@@ -42,6 +42,7 @@ export async function authenticate(input: string, context: Connection) {
       displayAddresses: classifyManifestGrants(body.manifest, displayGrants, node.name).granted,
       close: context.close,
       send: context.send,
+      maxJsonBytes: Math.min(65_536, body.manifest.limits.maxJsonBytes),
     };
     context.session = session;
     context.limit = Math.min(65_536, body.manifest.limits.maxJsonBytes);
@@ -68,7 +69,8 @@ export async function authenticate(input: string, context: Connection) {
 async function replay(context: Connection, session: Session, node: NodeRecord, revision: number | null) {
   for (const address of session.displayAddresses) {
     const assigned = await context.scenes?.assigned(node, address);
-    if (assigned && assigned.sceneRev !== revision) context.send(envelope('display.scene.set', assigned));
+    if (assigned && (session.displayAddresses.length > 1 || assigned.sceneRev !== revision))
+      context.send(envelope('display.scene.set', assigned));
   }
   if (!context.closed && context.registry.current(session.tokenId)?.id === session.id)
     context.send(envelope('session.ready', {}));

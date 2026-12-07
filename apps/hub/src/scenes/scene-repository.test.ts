@@ -6,6 +6,13 @@ import type { NodeRecord } from '../nodes/node-record.js';
 import type { SceneRecord } from './scene-record.js';
 import type { Repository } from 'supersave';
 import { scene } from './scene.fixture.js';
+const stack = (children: unknown[]) => ({
+  type: 'stack',
+  direction: 'column',
+  alignment: 'center',
+  gap: 'small',
+  children,
+});
 
 function makeRepository() {
   const nodeId = randomUUID();
@@ -48,6 +55,35 @@ function makeRepository() {
   return { nodeId, node, nodes, scenes, repository };
 }
 describe('scene assignment acceptance', () => {
+  it('rejects an oversized complete scene frame before any write', async () => {
+    const { nodeId, nodes, scenes, repository } = makeRepository();
+    const leaf = {
+      type: 'text',
+      value: { type: 'literal', value: 'x'.repeat(1024) },
+      size: 'small',
+      weight: 'regular',
+      tone: 'default',
+    };
+    const large = {
+      ...scene,
+      modules: [
+        {
+          ...scene.modules[0],
+          component: stack(Array.from({ length: 8 }, () => stack(Array.from({ length: 8 }, () => leaf)))),
+        },
+      ],
+    };
+    await expect(repository.apply('wall', nodeId, 'hdmi', large)).rejects.toThrow();
+    expect(scenes.create).not.toHaveBeenCalled();
+    expect(nodes.update).not.toHaveBeenCalled();
+  });
+  it('rejects a scene exceeding the connected display limit before any write', async () => {
+    const { nodeId, nodes, scenes, repository } = makeRepository();
+    repository.onAssignment(vi.fn(), vi.fn(), () => false);
+    await expect(repository.apply('wall', nodeId, 'hdmi', scene)).rejects.toThrow();
+    expect(scenes.create).not.toHaveBeenCalled();
+    expect(nodes.update).not.toHaveBeenCalled();
+  });
   it.each(['scene', 'version'])('AT-D09: rejects a missing %s before the node write', async (missing) => {
     const { nodeId, nodes, scenes, repository } = makeRepository();
     const original = scenes.getAll.getMockImplementation()!;

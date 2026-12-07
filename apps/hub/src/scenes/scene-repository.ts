@@ -10,14 +10,20 @@ export class DisplayUnavailable extends Error {}
 export class SceneRepository {
   private publish: (nodeId: string, address: string, body: DisplaySceneSetBody) => void = () => undefined;
   private recover: (nodeId: string, address: string) => void = () => undefined;
+  private canReceive: (nodeId: string, address: string, bytes: number) => boolean = () => true;
   constructor(
     private readonly nodes: NodeRepository,
     private readonly scenes: Repository<SceneRecord>
   ) {}
 
-  onAssignment(publish: typeof this.publish, recover: typeof this.recover = () => undefined) {
+  onAssignment(
+    publish: typeof this.publish,
+    recover: typeof this.recover = () => undefined,
+    canReceive: typeof this.canReceive = () => true
+  ) {
     this.publish = publish;
     this.recover = recover;
+    this.canReceive = canReceive;
   }
 
   async assigned(node: NodeRecord, address: string) {
@@ -44,6 +50,7 @@ export class SceneRepository {
     let scene = rows.find((row) => row.name === name);
     const current = node.assignments?.find((assignment) => assignment.instance === instance);
     if (this.matchesCurrent(rows, scene, current, spec)) return { ...current!, scene: spec, changed: false };
+    this.validateFrame(node, instance, spec);
     const now = new Date().toISOString();
     const saved = await this.saveVersion(name, scene, spec, now);
     scene = saved.scene;
@@ -70,6 +77,19 @@ export class SceneRepository {
     }
     await this.prune(scene);
     return { ...assignment, scene: spec, changed: true };
+  }
+
+  private validateFrame(node: NodeRecord, instance: string, spec: Scene) {
+    const frame = {
+      v: 1,
+      type: 'display.scene.set',
+      id: '00000000-0000-4000-8000-000000000000',
+      ts: Number.MAX_SAFE_INTEGER,
+      body: { address: `${node.name}/${instance}`, sceneRev: Number.MAX_SAFE_INTEGER, scene: spec },
+    };
+    const bytes = Buffer.byteLength(JSON.stringify(frame));
+    if (bytes > 65_536 || !this.canReceive(node.node_id, frame.body.address, bytes))
+      throw new Error('Scene frame too large');
   }
 
   private async validateReference(sceneId: string, versionId: string) {

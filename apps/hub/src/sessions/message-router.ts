@@ -21,7 +21,7 @@ export function route(
   input: string,
   session: Session,
   send: (message: unknown) => void,
-  resync: (address: string) => void
+  resync: (address: string, id: string) => void
 ) {
   const decoded = decodeSessionMessage(input, 65_536);
   if (!decoded.ok) {
@@ -47,8 +47,8 @@ function displayMessage(
   message: Extract<SessionMessage, { type: 'display.state' | 'display.resync' }>,
   session: Session,
   send: (message: unknown) => void,
-  resync: (address: string) => void
+  resync: (address: string, id: string) => void
 ) {
   if (!session.displayAddresses.includes(message.body.address)) send(errorFrame('FORBIDDEN', message.id));
-  else if (message.type === 'display.resync') resync(message.body.address);
+  else if (message.type === 'display.resync') resync(message.body.address, message.id);
 }

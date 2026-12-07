@@ -47,6 +47,7 @@ it('AT-S03: a live assignment is cached before exactly one display.state acknowl
       NODE_STATE_DIR: directory,
     },
   });
+  const exited = once(child, 'exit');
   try {
     let output = '';
     child.stdout.on('data', (data) => {
@@ -68,7 +69,7 @@ it('AT-S03: a live assignment is cached before exactly one display.state acknowl
     ]);
   } finally {
     child.kill();
-    await once(child, 'exit');
+    await exited;
     await new Promise<void>((resolve) => proxy.close(() => resolve()));
     await f.close();
     await rm(directory, { recursive: true, force: true });
