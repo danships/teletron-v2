@@ -72,6 +72,37 @@ it('records a reduced limit before oversized replay and preserves the assignment
   }
 });
 
+it.each([
+  { limit: 1024, outcome: 4009, frames: ['welcome'] },
+  { limit: 2048, outcome: 'ready', frames: ['welcome', 'session.ready'] },
+])(
+  'checks assignment size with a matching resume revision and a $limit-byte limit',
+  async ({ limit, outcome, frames }) => {
+    const f = await fixture();
+    try {
+      const saved = await f.scenes.apply('wall', f.node.node_id, 'hdmi', largerScene());
+      const hello = f.hello();
+      hello.body.manifest.limits.maxJsonBytes = limit;
+      hello.body.resume.sceneRev = saved.revision as never;
+      const display = await f.connect();
+      const received: string[] = [];
+      const result = new Promise<number | 'ready'>((resolve) => {
+        display.once('close', resolve);
+        display.on('message', (data) => {
+          const { type } = JSON.parse(String(data));
+          received.push(type);
+          if (type === 'session.ready') resolve('ready');
+        });
+      });
+      display.send(JSON.stringify(hello));
+      expect(await result).toBe(outcome);
+      expect(received).toEqual(frames);
+    } finally {
+      await f.close();
+    }
+  }
+);
+
 it('uses a recoverable close if the reported limit cannot be saved', async () => {
   const f = await fixture();
   try {

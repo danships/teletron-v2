@@ -16,7 +16,7 @@ export type Connection = Pick<Session, 'id' | 'close'> & {
   started: boolean;
   limit: number;
   ready: () => void;
-  send: (message: unknown) => void;
+  send: (message: unknown, options?: { checkOnly: boolean }) => void;
 };
 export async function authenticate(input: string, context: Connection) {
   const decoded = decodeSessionMessage(input, 65_536);
@@ -81,8 +81,10 @@ async function replay(context: Connection, session: Session, node: NodeRecord, r
   if (context.scenes) {
     for (const address of session.displayAddresses) {
       const assigned = await context.scenes.assigned(node, address);
-      if (assigned && (session.displayAddresses.length > 1 || assigned.sceneRev !== revision))
-        context.send(envelope('display.scene.set', assigned));
+      if (assigned) {
+        const checkOnly = session.displayAddresses.length === 1 && assigned.sceneRev === revision;
+        context.send(envelope('display.scene.set', assigned), { checkOnly });
+      }
       if (context.closed) return;
       context.scenes.markDeliveryReconciled(address);
     }

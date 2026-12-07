@@ -18,10 +18,10 @@ export function attach(socket: WebSocket, context: Context) {
     limit: 65_536,
     ready: () => clearTimeout(deadline),
     close: (code) => socket.close(code),
-    send: (message) => {
+    send: (message, options) => {
       const json = JSON.stringify(message);
       if (Buffer.byteLength(json) > state.limit) state.close(4009);
-      else if (!state.closed) queue.enqueue(json);
+      else if (!state.closed && !options?.checkOnly) queue.enqueue(json);
     },
   };
   const originalClose = socket.close.bind(socket);
