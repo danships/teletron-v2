@@ -10,14 +10,20 @@ export class DisplayUnavailable extends Error {}
 export class SceneRepository {
   private publish: (nodeId: string, address: string, body: DisplaySceneSetBody) => void = () => undefined;
   private recover: (nodeId: string, address: string) => void = () => undefined;
+  private canReceive: (nodeId: string, address: string, bytes: number) => boolean = () => true;
   constructor(
     private readonly nodes: NodeRepository,
     private readonly scenes: Repository<SceneRecord>
   ) {}
 
-  onAssignment(publish: typeof this.publish, recover: typeof this.recover = () => undefined) {
+  onAssignment(
+    publish: typeof this.publish,
+    recover: typeof this.recover = () => undefined,
+    canReceive: typeof this.canReceive = () => true
+  ) {
     this.publish = publish;
     this.recover = recover;
+    this.canReceive = canReceive;
   }
 
   async assigned(node: NodeRecord, address: string) {
@@ -33,7 +39,21 @@ export class SceneRepository {
 
   async apply(name: string, nodeId: string, instance: string, input: unknown) {
     const spec = sceneSchema.parse(input);
-    return this.nodes.run(() => this.applyValidated(name, nodeId, instance, spec));
+    return this.nodes.run(async () => {
+      const { address, ...assignment } = await this.applyValidated(name, nodeId, instance, spec);
+      console.log(
+        JSON.stringify({
+          event: 'scene.apply',
+          sceneId: assignment.scene_id,
+          versionId: assignment.scene_version_id,
+          nodeId,
+          address,
+          assignmentRevision: assignment.revision,
+          outcome: assignment.changed ? 'changed' : 'no-op',
+        })
+      );
+      return assignment;
+    });
   }
 
   private async applyValidated(name: string, nodeId: string, instance: string, spec: Scene) {
@@ -42,7 +62,9 @@ export class SceneRepository {
     const rows = await this.scenes.getAll();
     const previous = rows.map((row) => sceneRecordSchema.parse(row)).find((row) => row.name === name);
     const current = node.assignments?.find((assignment) => assignment.instance === instance);
-    if (this.matchesCurrent(previous, current, spec)) return { ...current!, scene: spec, changed: false };
+    const address = `${node.name}/${instance}`;
+    if (this.matchesCurrent(previous, current, spec)) return { ...current!, address, scene: spec, changed: false };
+    this.validateFrame(node, instance, spec);
     const now = new Date().toISOString();
     const { scene, version } = await this.saveVersion(name, previous, spec, now);
     if (!scene.id) throw new Error('Scene has no storage ID');
@@ -53,7 +75,7 @@ export class SceneRepository {
       revision: (current?.revision ?? 0) + 1,
       updated_at: now,
     };
-    const address = `${node.name}/${instance}`;
+    await this.validateReference(assignment.scene_id, assignment.scene_version_id);
     let persisted = false;
     try {
       await this.nodes.save({
@@ -67,7 +89,26 @@ export class SceneRepository {
       if (!persisted) throw error;
     }
     await this.prune(scene);
-    return { ...assignment, scene: spec, changed: true };
+    return { ...assignment, address, scene: spec, changed: true };
+  }
+
+  private validateFrame(node: NodeRecord, instance: string, spec: Scene) {
+    const frame = {
+      v: 1,
+      type: 'display.scene.set',
+      id: '00000000-0000-4000-8000-000000000000',
+      ts: Number.MAX_SAFE_INTEGER,
+      body: { address: `${node.name}/${instance}`, sceneRev: Number.MAX_SAFE_INTEGER, scene: spec },
+    };
+    const bytes = Buffer.byteLength(JSON.stringify(frame));
+    if (bytes > 65_536 || !this.canReceive(node.node_id, frame.body.address, bytes))
+      throw new Error('Scene frame too large');
+  }
+
+  private async validateReference(sceneId: string, versionId: string) {
+    const persisted = await this.scenes.getAll();
+    const referenced = persisted.map((entry) => sceneRecordSchema.parse(entry)).find((entry) => entry.id === sceneId);
+    if (!referenced?.versions.some((entry) => entry.id === versionId)) throw new Error('Assigned scene unavailable');
   }
 
   private matchesCurrent(

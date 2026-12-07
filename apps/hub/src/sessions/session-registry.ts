@@ -4,6 +4,7 @@ export type Session = {
   nodeId: string;
   displayAddresses: string[];
   close: (code: number) => void;
+  maxJsonBytes: number;
   send: (message: unknown) => void;
 };
 export type Log = (entry: Record<string, string | number>) => void;
@@ -39,5 +40,11 @@ export class SessionRegistry {
     for (const session of this.sessions.values()) {
       if (session.nodeId === nodeId && session.displayAddresses.includes(address)) session.close(1012);
     }
+  }
+  canReceive(nodeId: string, address: string, bytes: number) {
+    return [...this.sessions.values()].every(
+      (session) =>
+        session.nodeId !== nodeId || !session.displayAddresses.includes(address) || bytes <= session.maxJsonBytes
+    );
   }
 }

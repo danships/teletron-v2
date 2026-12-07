@@ -7,6 +7,7 @@ import { envelope, errorFrame, inputError, route } from './message-router.js';
 type Context = Pick<Connection, 'nodes' | 'scenes' | 'registry' | 'generation' | 'log'> & {
   cleanup: ((id: string) => void) | undefined;
 };
+const pendingResync = new WeakMap<Connection, Set<string>>();
 export function attach(socket: WebSocket, context: Context) {
   const state: Connection = {
     ...context,
@@ -64,16 +65,22 @@ function handle(data: RawData, binary: boolean, state: Connection) {
     return;
   }
   if (state.session) {
-    route(input, state.session, state.send, (address) => {
+    route(input, state.session, state.send, (address, id) => {
+      const pending = pendingResync.get(state) ?? new Set<string>();
+      pendingResync.set(state, pending);
+      if (pending.has(address)) return;
+      pending.add(address);
       void state.nodes
         .run(async () => {
+          if (state.closed) return;
           const nodes = await state.nodes.read();
           const node = nodes.find((item) => item.node_id === state.session?.nodeId);
-          if (!node || !state.scenes) return;
+          if (state.closed || !node || !state.scenes) return;
           const scene = await state.scenes.assigned(node, address);
-          if (scene && !state.closed) state.send(envelope('display.scene.set', scene));
+          if (!state.closed) state.send(scene ? envelope('display.scene.set', scene) : errorFrame('NOT_FOUND', id));
         })
-        .catch(() => state.close(4008));
+        .catch(() => state.close(4008))
+        .finally(() => pending.delete(address));
     });
     return;
   }
@@ -83,6 +90,7 @@ function handle(data: RawData, binary: boolean, state: Connection) {
   }
   state.started = true;
   void authenticate(input, state).catch(() => {
+    if (state.session) return state.close(4008);
     state.log({ event: 'unauthorized', sessionId: state.id });
     state.send(inputError('UNAUTHORIZED', input));
     state.close(4002);
