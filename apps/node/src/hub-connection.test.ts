@@ -34,7 +34,7 @@ const snapshot = (sequence: number, epoch = generation) => ({
 });
 
 class FakeHub extends EventTarget {
-  readyState = 0;
+  readyState: 0 | 1 | 2 | 3 = 0;
   messages: ReturnType<typeof sessionMessageSchema.parse>[] = [];
   send(input: string) {
     this.messages.push(sessionMessageSchema.parse(JSON.parse(input)));
@@ -96,7 +96,7 @@ function fixture() {
   };
   const status = vi.fn();
   const socket = vi.fn(() => hub);
-  return { hub, environment, socket, status, options: { socket, status, random: () => 0 } };
+  return { hub, environment, socket, status, options: { socket, status, random: () => 0, renderer: false } };
 }
 
 async function start(f: ReturnType<typeof fixture>) {
@@ -148,6 +148,28 @@ it('AT-N01, AT-N08 and AT-N09 resume the private durable cache after an interrup
   await start(corrupt);
   expect(corrupt.status).toHaveBeenCalledWith('cache-unavailable');
   expect(corrupt.hub.messages[0]).toMatchObject({ body: { resume: { sceneRev: null, dataRevisions: [] } } });
+});
+
+it('AT-R09 and AT-R08 publish cached state offline until the hub session is ready', async () => {
+  await seed(fixture(), 2);
+  const f = fixture();
+  stop = await startNode({ ...f.environment, NODE_RENDERER_PORT: '18083' }, { ...f.options, renderer: true });
+  const response = await fetch('http://127.0.0.1:18083/events');
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('Missing stream');
+  const decoder = new TextDecoder();
+  const firstChunk = await reader.read();
+  const first = decoder.decode(firstChunk.value);
+  expect(first).toContain('"sceneRev":2');
+  expect(first).toContain('"offline":true');
+  expect(first).not.toContain(token);
+  f.hub.open();
+  f.hub.welcome();
+  f.hub.frame('session.ready');
+  const readyChunk = await reader.read();
+  const ready = decoder.decode(readyChunk.value);
+  expect(ready).toContain('"offline":false');
+  await reader.cancel();
 });
 
 it('AT-N02 rejects invalid config before cache or socket work and omits the token', async () => {

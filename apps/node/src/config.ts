@@ -16,6 +16,7 @@ const configSchema = z
     NODE_TOKEN: helloBodySchema.shape.token,
     NODE_INSTANCE: capabilityInstanceSchema,
     NODE_STATE_DIR: stateDirectory,
+    NODE_RENDERER_PORT: z.coerce.number().int().min(1).max(65_535).default(8081),
     NODE_ENV: z.string().optional(),
   })
   .refine(({ HUB_URL, NODE_ENV }) => {

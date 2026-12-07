@@ -45,6 +45,7 @@ it('replays a scene to the normal node process, which caches it before becoming 
       NODE_TOKEN: f.credential.token,
       NODE_INSTANCE: 'hdmi',
       NODE_STATE_DIR: directory,
+      NODE_RENDERER_PORT: '18082',
     },
   });
   const exited = once(child, 'exit');
