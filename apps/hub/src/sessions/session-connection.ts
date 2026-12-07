@@ -77,7 +77,9 @@ function handle(data: RawData, binary: boolean, state: Connection) {
           const node = nodes.find((item) => item.node_id === state.session?.nodeId);
           if (state.closed || !node || !state.scenes) return;
           const scene = await state.scenes.assigned(node, address);
-          if (!state.closed) state.send(scene ? envelope('display.scene.set', scene) : errorFrame('NOT_FOUND', id));
+          if (state.closed) return;
+          state.send(scene ? envelope('display.scene.set', scene) : errorFrame('NOT_FOUND', id));
+          if (!state.closed) state.scenes.markDeliveryReconciled(address);
         })
         .catch(() => state.close(4008))
         .finally(() => pending.delete(address));

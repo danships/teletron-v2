@@ -78,10 +78,14 @@ export async function authenticate(input: string, context: Connection) {
   });
 }
 async function replay(context: Connection, session: Session, node: NodeRecord, revision: number | null) {
-  for (const address of session.displayAddresses) {
-    const assigned = await context.scenes?.assigned(node, address);
-    if (assigned && (session.displayAddresses.length > 1 || assigned.sceneRev !== revision))
-      context.send(envelope('display.scene.set', assigned));
+  if (context.scenes) {
+    for (const address of session.displayAddresses) {
+      const assigned = await context.scenes.assigned(node, address);
+      if (assigned && (session.displayAddresses.length > 1 || assigned.sceneRev !== revision))
+        context.send(envelope('display.scene.set', assigned));
+      if (context.closed) return;
+      context.scenes.markDeliveryReconciled(address);
+    }
   }
   if (!context.closed && context.registry.current(session.tokenId)?.id === session.id)
     context.send(envelope('session.ready', {}));

@@ -32,9 +32,13 @@ export class SessionRegistry {
     this.current(id)?.close(code);
   }
   publish(nodeId: string, address: string, message: unknown) {
+    let queued = false;
     for (const session of this.sessions.values()) {
-      if (session.nodeId === nodeId && session.displayAddresses.includes(address)) session.send(message);
+      if (session.nodeId !== nodeId || !session.displayAddresses.includes(address)) continue;
+      session.send(message);
+      queued = true;
     }
+    return queued;
   }
   closeDisplay(nodeId: string, address: string) {
     for (const session of this.sessions.values()) {

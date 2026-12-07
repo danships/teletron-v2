@@ -130,6 +130,9 @@ it('AT-D11: closes an online session after a lost assignment response and recove
     while (!received.some((item) => item.type === 'session.ready')) await once(reconnect, 'message');
     expect(received.map((item) => item.type)).toEqual(['welcome', 'display.scene.set', 'session.ready']);
     expect(received[1]?.body.sceneRev).toBe(1);
+    const publish = vi.spyOn(f.registry, 'publish');
+    await expect(f.scenes.apply('wall', f.node.node_id, 'hdmi', scene)).resolves.toEqual(retry);
+    expect(publish).not.toHaveBeenCalled();
     reconnect.close();
   } finally {
     await f.close();

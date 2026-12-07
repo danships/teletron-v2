@@ -8,7 +8,8 @@ import { sceneRecordSchema, type SceneRecord } from './scene-record.js';
 export class DisplayUnavailable extends Error {}
 
 export class SceneRepository {
-  private publish: (nodeId: string, address: string, body: DisplaySceneSetBody) => void = () => undefined;
+  private readonly pendingDelivery = new Set<string>();
+  private publish: (nodeId: string, address: string, body: DisplaySceneSetBody) => boolean = () => false;
   private recover: (nodeId: string, address: string) => void = () => undefined;
   private canReceive: (nodeId: string, address: string, bytes: number) => boolean = () => true;
   constructor(
@@ -37,6 +38,10 @@ export class SceneRepository {
     return { address, sceneRev: assignment.revision, scene: version.spec };
   }
 
+  markDeliveryReconciled(address: string) {
+    this.pendingDelivery.delete(address);
+  }
+
   async apply(name: string, nodeId: string, instance: string, input: unknown) {
     const spec = sceneSchema.parse(input);
     return this.nodes.run(async () => {
@@ -63,7 +68,12 @@ export class SceneRepository {
     const previous = rows.map((row) => sceneRecordSchema.parse(row)).find((row) => row.name === name);
     const current = node.assignments?.find((assignment) => assignment.instance === instance);
     const address = `${node.name}/${instance}`;
-    if (this.matchesCurrent(previous, current, spec)) return { ...current!, address, scene: spec, changed: false };
+    const stored = this.matchingVersion(previous, current, spec);
+    if (current && stored) {
+      if (this.pendingDelivery.has(address))
+        this.deliver(node.node_id, { address, sceneRev: current.revision, scene: stored.spec });
+      return { ...current, address, scene: stored.spec, changed: false };
+    }
     this.validateFrame(node, instance, spec);
     const now = new Date().toISOString();
     const { scene, version } = await this.saveVersion(name, previous, spec, now);
@@ -76,20 +86,27 @@ export class SceneRepository {
       updated_at: now,
     };
     await this.validateReference(assignment.scene_id, assignment.scene_version_id);
-    let persisted = false;
     try {
       await this.nodes.save({
         ...node,
         assignments: [...(node.assignments ?? []).filter((entry) => entry.instance !== instance), assignment],
       });
-      persisted = true;
-      this.publish(node.node_id, address, { address, sceneRev: assignment.revision, scene: spec });
     } catch (error) {
+      this.pendingDelivery.add(address);
       this.recover(node.node_id, address);
-      if (!persisted) throw error;
+      throw error;
     }
+    this.deliver(node.node_id, { address, sceneRev: assignment.revision, scene: version.spec });
     await this.prune(scene);
     return { ...assignment, address, scene: spec, changed: true };
+  }
+
+  private deliver(nodeId: string, body: DisplaySceneSetBody) {
+    try {
+      if (this.publish(nodeId, body.address, body)) this.markDeliveryReconciled(body.address);
+    } catch {
+      this.recover(nodeId, body.address);
+    }
   }
 
   private validateFrame(node: NodeRecord, instance: string, spec: Scene) {
@@ -112,14 +129,15 @@ export class SceneRepository {
     if (!referenced?.versions.some((entry) => entry.id === versionId)) throw new Error('Assigned scene unavailable');
   }
 
-  private matchesCurrent(
+  private matchingVersion(
     scene: SceneRecord | undefined,
     current: NonNullable<NodeRecord['assignments']>[number] | undefined,
     spec: Scene
   ) {
-    if (!scene || !current || scene.id !== current.scene_id) return false;
-    const assigned = scene.versions.find((version) => version.id === current.scene_version_id);
-    return !!assigned && isDeepStrictEqual(assigned.spec, spec);
+    if (!scene || !current || scene.id !== current.scene_id) return undefined;
+    return scene.versions.find(
+      (version) => version.id === current.scene_version_id && isDeepStrictEqual(version.spec, spec)
+    );
   }
 
   private findDisplay(nodes: NodeRecord[], nodeId: string, instance: string) {

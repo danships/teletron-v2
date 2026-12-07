@@ -123,6 +123,7 @@ describe('scene assignment acceptance', () => {
     const retried = await repository.apply('wall', nodeId, 'hdmi', scene);
     expect(retried.revision).toBe(1);
     expect(scenes.create).toHaveBeenCalledTimes(1);
+    expect(scenes.update).not.toHaveBeenCalled();
   });
   it('AT-D06, AT-D07, AT-D11: saves the version before the assignment and avoids duplicate revisions', async () => {
     const { nodeId, nodes, scenes, repository } = makeRepository();
