@@ -18,10 +18,10 @@ export function attach(socket: WebSocket, context: Context) {
     limit: 65_536,
     ready: () => clearTimeout(deadline),
     close: (code) => socket.close(code),
-    send: (message) => {
+    send: (message, options) => {
       const json = JSON.stringify(message);
       if (Buffer.byteLength(json) > state.limit) state.close(4009);
-      else if (!state.closed) queue.enqueue(json);
+      else if (!state.closed && !options?.checkOnly) queue.enqueue(json);
     },
   };
   const originalClose = socket.close.bind(socket);
@@ -77,7 +77,9 @@ function handle(data: RawData, binary: boolean, state: Connection) {
           const node = nodes.find((item) => item.node_id === state.session?.nodeId);
           if (state.closed || !node || !state.scenes) return;
           const scene = await state.scenes.assigned(node, address);
-          if (!state.closed) state.send(scene ? envelope('display.scene.set', scene) : errorFrame('NOT_FOUND', id));
+          if (state.closed) return;
+          state.send(scene ? envelope('display.scene.set', scene) : errorFrame('NOT_FOUND', id));
+          if (!state.closed) state.scenes.markDeliveryReconciled(address);
         })
         .catch(() => state.close(4008))
         .finally(() => pending.delete(address));

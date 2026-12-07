@@ -16,7 +16,7 @@ export type Connection = Pick<Session, 'id' | 'close'> & {
   started: boolean;
   limit: number;
   ready: () => void;
-  send: (message: unknown) => void;
+  send: (message: unknown, options?: { checkOnly: boolean }) => void;
 };
 export async function authenticate(input: string, context: Connection) {
   const decoded = decodeSessionMessage(input, 65_536);
@@ -35,17 +35,28 @@ export async function authenticate(input: string, context: Connection) {
     }
     const capabilities = classifyManifestGrants(body.manifest, token.grants, node.name);
     const displayGrants = token.grants.filter((grant) => grant.type === 'display:web');
+    const displayAddresses = classifyManifestGrants(body.manifest, displayGrants, node.name).granted;
+    const instances = displayAddresses.map((address) => address.slice(node.name.length + 1));
+    const maxJsonBytes = Math.min(65_536, body.manifest.limits.maxJsonBytes);
+    try {
+      await context.nodes.rememberDisplayLimits(node, instances, body.manifest.limits.maxJsonBytes);
+    } catch {
+      context.log({ event: 'display-limit-save-failed', nodeId: node.node_id, sessionId: context.id });
+      context.close(4008);
+      return;
+    }
+    if (context.closed) return;
     const session: Session = {
       id: context.id,
       tokenId: token.id,
       nodeId: node.node_id,
-      displayAddresses: classifyManifestGrants(body.manifest, displayGrants, node.name).granted,
+      displayAddresses,
       close: context.close,
       send: context.send,
-      maxJsonBytes: Math.min(65_536, body.manifest.limits.maxJsonBytes),
+      maxJsonBytes,
     };
     context.session = session;
-    context.limit = Math.min(65_536, body.manifest.limits.maxJsonBytes);
+    context.limit = maxJsonBytes;
     context.ready();
     context.registry.install(session);
     const welcome = {
@@ -57,7 +68,7 @@ export async function authenticate(input: string, context: Connection) {
       hubTime: Date.now(),
       heartbeat: { intervalMs: 10_000, timeoutMs: 25_000 },
       limits: {
-        maxJsonBytes: Math.min(65_536, body.manifest.limits.maxJsonBytes),
+        maxJsonBytes,
         maxBinaryBytes: Math.min(65_536, body.manifest.limits.maxBinaryBytes),
       },
       capabilities,
@@ -67,10 +78,16 @@ export async function authenticate(input: string, context: Connection) {
   });
 }
 async function replay(context: Connection, session: Session, node: NodeRecord, revision: number | null) {
-  for (const address of session.displayAddresses) {
-    const assigned = await context.scenes?.assigned(node, address);
-    if (assigned && (session.displayAddresses.length > 1 || assigned.sceneRev !== revision))
-      context.send(envelope('display.scene.set', assigned));
+  if (context.scenes) {
+    for (const address of session.displayAddresses) {
+      const assigned = await context.scenes.assigned(node, address);
+      if (assigned) {
+        const checkOnly = session.displayAddresses.length === 1 && assigned.sceneRev === revision;
+        context.send(envelope('display.scene.set', assigned), { checkOnly });
+      }
+      if (context.closed) return;
+      context.scenes.markDeliveryReconciled(address);
+    }
   }
   if (!context.closed && context.registry.current(session.tokenId)?.id === session.id)
     context.send(envelope('session.ready', {}));

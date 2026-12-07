@@ -1,4 +1,5 @@
 import { parseTestDatabaseUrl } from './test-database-url.js';
+import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { createConnection } from 'mysql2/promise';
 import { SuperSave } from 'supersave';
@@ -7,6 +8,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase } from '../src/db/database.js';
 import { sceneEntity } from '../src/db/schema/scene.js';
 import { scene } from '../src/scenes/scene.fixture.js';
+import { createCredential } from '../src/nodes/node-credentials.js';
+import { createSessionServer } from '../src/sessions/websocket-server.js';
+import { frame } from '../src/sessions/session.fixture.js';
 
 const base = parseTestDatabaseUrl(process.env['DATABASE_URL']);
 const databaseName = `teletron_test_${randomUUID().replaceAll('-', '')}`;
@@ -47,6 +51,54 @@ afterAll(async () => {
 });
 
 describe('node persistence acceptance', () => {
+  it('uses the last authenticated display limit after a hub database restart', async () => {
+    const credential = createCredential([...grants]);
+    const input = { ...node('receive-limited', '0'), tokens: [credential.record] };
+    await database.nodes.create(input);
+    const hub = createSessionServer(database.nodes, { scenes: database.scenes });
+    try {
+      const listening = once(hub.http, 'listening');
+      hub.http.listen(0, '127.0.0.1');
+      await listening;
+      const address = hub.http.address();
+      if (!address || typeof address === 'string') throw new Error('No hub port');
+      const display = new WebSocket(`ws://127.0.0.1:${address.port}/ws`);
+      await once(display, 'open');
+      const reply = once(display, 'message');
+      display.send(
+        JSON.stringify(
+          frame('hello', {
+            nodeId: input.node_id,
+            nodeName: input.name,
+            token: credential.token,
+            agentVersion: 'test',
+            protocol: '1.0',
+            manifest: {
+              revision: 1,
+              kind: 'pi',
+              limits: { maxJsonBytes: 1024, maxBinaryBytes: 65_536 },
+              capabilities: [{ ...grants[0], parameters: { target: 'web', viewport: { width: 800, height: 600 } } }],
+            },
+            resume: { sceneRev: null, dataRevisions: [] },
+          })
+        )
+      );
+      const [message] = await reply;
+      expect(JSON.parse(String(message.data))).toMatchObject({ type: 'welcome' });
+    } finally {
+      await hub.close();
+    }
+    await database.close();
+    database = await createDatabase(url.href);
+    expect(await database.nodes.findByHash(credential.record.token_hash)).toMatchObject({
+      status: 'found',
+      node: { display_limits: [{ instance: 'hdmi', max_json_bytes: 1024 }] },
+    });
+    const large = structuredClone(scene);
+    large.modules[0]!.component.value = { type: 'literal', value: 'x'.repeat(1000) } as never;
+    await expect(database.scenes.apply('wall', input.node_id, 'hdmi', large)).rejects.toThrow('Scene frame too large');
+    await expect(database.scenes.apply('wall', input.node_id, 'hdmi', scene)).resolves.toMatchObject({ revision: 1 });
+  });
   it('AT-D05 and AT-D07: retains assignments and immutable scene versions after reconnect', async () => {
     const input = node('scene-display', '9');
     await database.nodes.create(input);

@@ -71,6 +71,7 @@ This folder holds the architecture decisions for Teletron. The source for ADR-00
 | [ADR-055](0055-mood-tags-with-assistant-replies.md)                             | Mood tags with assistant replies                                                | Accepted                     |
 | [ADR-056](0056-slice-1-reuses-small-libraries-and-native-node-apis.md)          | Slice 1 reuses small libraries and native Node APIs                             | Proposed                     |
 | [ADR-057](0057-supersave-beta-and-persistence-compatibility.md)                 | Fit Slice 1 persistence to SuperSave documents                                  | Proposed                     |
+| [ADR-058](0058-persist-display-receive-limits.md)                               | Persist display receive limits                                                  | Proposed                     |
 
 ## Deferred
 
