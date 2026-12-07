@@ -29,7 +29,7 @@ The workspaces are `apps/*` and `packages/*`.
 - Packages never import apps.
 - Apps never import other apps.
 - Shared wire schemas and types belong in `packages/protocol`, which is a protected path.
-  Changes covered by an approved spec or plan need no additional approval (see `AGENTS.md`).
+  Follow `AGENTS.md` for project approval decisions.
 - Add a dependency to the workspace that imports it rather than to the root by convenience.
 
 ## Commands
@@ -45,5 +45,6 @@ The workspaces are `apps/*` and `packages/*`.
 | Tests              | `pnpm test`      |
 | Full required gate | `pnpm check`     |
 
-Use the narrowest useful check while iterating, then run `pnpm check` before handing off an
+Routine formatting, type checks, and tests need no extra project approval. Use the narrowest useful
+check while iterating, then run `pnpm check` before handing off an
 implementation. Do not relax ESLint, dependency-cruiser, or PR-size checks to make a change pass.
