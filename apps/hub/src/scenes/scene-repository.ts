@@ -39,7 +39,21 @@ export class SceneRepository {
 
   async apply(name: string, nodeId: string, instance: string, input: unknown) {
     const spec = sceneSchema.parse(input);
-    return this.nodes.run(() => this.applyValidated(name, nodeId, instance, spec));
+    return this.nodes.run(async () => {
+      const { address, ...assignment } = await this.applyValidated(name, nodeId, instance, spec);
+      console.log(
+        JSON.stringify({
+          event: 'scene.apply',
+          sceneId: assignment.scene_id,
+          versionId: assignment.scene_version_id,
+          nodeId,
+          address,
+          assignmentRevision: assignment.revision,
+          outcome: assignment.changed ? 'changed' : 'no-op',
+        })
+      );
+      return assignment;
+    });
   }
 
   private async applyValidated(name: string, nodeId: string, instance: string, spec: Scene) {
@@ -49,7 +63,8 @@ export class SceneRepository {
     const rows = stored.map((row) => sceneRecordSchema.parse(row));
     let scene = rows.find((row) => row.name === name);
     const current = node.assignments?.find((assignment) => assignment.instance === instance);
-    if (this.matchesCurrent(rows, scene, current, spec)) return { ...current!, scene: spec, changed: false };
+    const address = `${node.name}/${instance}`;
+    if (this.matchesCurrent(rows, scene, current, spec)) return { ...current!, address, scene: spec, changed: false };
     this.validateFrame(node, instance, spec);
     const now = new Date().toISOString();
     const saved = await this.saveVersion(name, scene, spec, now);
@@ -64,7 +79,6 @@ export class SceneRepository {
       updated_at: now,
     };
     await this.validateReference(assignment.scene_id, assignment.scene_version_id);
-    const address = `${node.name}/${instance}`;
     try {
       await this.nodes.save({
         ...node,
@@ -76,7 +90,7 @@ export class SceneRepository {
       throw error;
     }
     await this.prune(scene);
-    return { ...assignment, scene: spec, changed: true };
+    return { ...assignment, address, scene: spec, changed: true };
   }
 
   private validateFrame(node: NodeRecord, instance: string, spec: Scene) {

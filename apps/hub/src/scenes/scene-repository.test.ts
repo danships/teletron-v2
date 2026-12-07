@@ -137,6 +137,67 @@ describe('scene assignment acceptance', () => {
     expect(nodes.update).toHaveBeenCalledTimes(1);
     expect(publish).toHaveBeenCalledTimes(1);
   });
+  it('AT-D06 and AT-D07: serializes overlapping applies against the same display', async () => {
+    const { nodeId, node, nodes, scenes, repository } = makeRepository();
+    let writeStarted!: () => void;
+    const firstWrite = new Promise<void>((resolve) => {
+      writeStarted = resolve;
+    });
+    let releaseWrite!: () => void;
+    const writeGate = new Promise<void>((resolve) => {
+      releaseWrite = resolve;
+    });
+    nodes.update.mockImplementationOnce(async (value) => {
+      writeStarted();
+      await writeGate;
+      return Object.assign(node, value);
+    });
+    const changed = structuredClone(scene);
+    changed.grid.padding = 'large';
+    const first = repository.apply('wall', nodeId, 'hdmi', scene);
+    await firstWrite;
+    const second = repository.apply('wall', nodeId, 'hdmi', changed);
+    await Promise.resolve();
+    const readsWhilePending = nodes.getAll.mock.calls.length;
+    releaseWrite();
+
+    const [initial, updated] = await Promise.all([first, second]);
+    expect(readsWhilePending).toBe(1);
+    expect(initial.revision).toBe(1);
+    expect(updated.revision).toBe(2);
+    expect(scenes.create).toHaveBeenCalledTimes(1);
+    expect(await scenes.getAll()).toMatchObject([
+      {
+        versions: [
+          { id: initial.scene_version_id, version: 1, spec: scene },
+          { id: updated.scene_version_id, version: 2, spec: changed },
+        ],
+      },
+    ]);
+    expect(node).toMatchObject({ assignments: [{ scene_version_id: updated.scene_version_id, revision: 2 }] });
+  });
+  it('audits both successful changes and no-ops with assignment identifiers', async () => {
+    const { nodeId, repository } = makeRepository();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      const applied = await repository.apply('wall', nodeId, 'hdmi', scene);
+      await repository.apply('wall', nodeId, 'hdmi', scene);
+      const entry = {
+        event: 'scene.apply',
+        sceneId: applied.scene_id,
+        versionId: applied.scene_version_id,
+        nodeId,
+        address: 'display/hdmi',
+        assignmentRevision: 1,
+      };
+      expect(log.mock.calls.map(([line]) => JSON.parse(String(line)))).toEqual([
+        { ...entry, outcome: 'changed' },
+        { ...entry, outcome: 'no-op' },
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+  });
   it('AT-D08: rejects invalid scenes and missing nodes before writing', async () => {
     const nodes = { getAll: vi.fn(async () => []), update: vi.fn() };
     const scenes = { getAll: vi.fn(async () => []), create: vi.fn(), update: vi.fn() };
