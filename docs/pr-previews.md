@@ -41,24 +41,46 @@ command. The first deployment requires the workflow on `main`.
 4. Install `scripts/preview/host.sh` as
    `/opt/teletron-preview/host.sh` (root-owned, mode `0755`) and
    `scripts/preview/compose.yaml` alongside it (root-owned, mode `0644`).
-   Create a Teletron-only SSH account and key. Restrict its public key with
+   Create a Teletron-only SSH account. On a trusted workstation, generate a
+   dedicated Ed25519 key pair in a private directory. Use an empty passphrase
+   for this key so GitHub Actions can authenticate in batch mode. Install only
+   the public key in the account's `authorized_keys`. Restrict it with
    `restrict,command="/usr/bin/sudo -n --preserve-env=SSH_ORIGINAL_COMMAND /opt/teletron-preview/host.sh"`
    and allow that exact script without arguments through sudo with
    `SSH_ORIGINAL_COMMAND` preserved. Give the account no general sudo or
    Docker access. The command accepts only `deploy PR SHA` (image on stdin)
    and `teardown PR`. Install updates to these two host files from reviewed
    commits on `main`.
-5. Create the `teletron-preview` GitHub Actions environment. Use the **Selected
-   branches and tags** policy with the branch `main` exclusively, and keep the
-   deployment key at environment scope. Set these environment variables and
-   secret.
+5. In [GitHub environment settings](https://github.com/danships/teletron-v2/settings/environments),
+   confirm `teletron-preview` uses **Selected branches and tags** with a single
+   rule of type **Branch** for `main`. Complete these inputs after provisioning
+   the host. Store all four at environment scope.
 
-   | Name                              | Value                                                           |
-   | --------------------------------- | --------------------------------------------------------------- |
-   | `TELETRON_PREVIEW_VM_HOST`        | Owner-confirmed SSH host                                        |
-   | `TELETRON_PREVIEW_VM_USER`        | Dedicated SSH account                                           |
-   | `TELETRON_PREVIEW_VM_KNOWN_HOSTS` | Verified SSH host key in OpenSSH known_hosts format             |
-   | `TELETRON_PREVIEW_VM_SSH_KEY`     | Private half of the Teletron-only key, as an environment secret |
+   | Name                              | Value                                                                                         |
+   | --------------------------------- | --------------------------------------------------------------------------------------------- |
+   | `TELETRON_PREVIEW_VM_HOST`        | Variable with the owner-confirmed SSH hostname or IP reachable from GitHub runners on port 22 |
+   | `TELETRON_PREVIEW_VM_USER`        | Variable with the dedicated SSH account name                                                  |
+   | `TELETRON_PREVIEW_VM_KNOWN_HOSTS` | Variable with the verified OpenSSH `known_hosts` line for the exact hostname or IP above      |
+   | `TELETRON_PREVIEW_VM_SSH_KEY`     | Environment secret with the complete private key matching the restricted public key           |
+
+   Obtain the SSH server's public host key from the trusted host console and
+   verify its SHA256 fingerprint there. Build the `known_hosts` line as
+   `hostname-or-ip key-type base64-public-key`, using the same address as
+   `TELETRON_PREVIEW_VM_HOST`. Confirm the SSH endpoint independently of the
+   public preview HTTPS address.
+
+   From the trusted workstation, upload the private key directly from its file
+   using the authenticated GitHub CLI. Replace `path/to/private-key` with the
+   local path to the dedicated key file.
+
+   ```sh
+   gh secret set TELETRON_PREVIEW_VM_SSH_KEY --repo danships/teletron-v2 \
+     --env teletron-preview < path/to/private-key
+   ```
+
+   Keep the private key out of chat, PRs, logs and the host. After confirming
+   the GitHub secret entry, remove the workstation copy or keep it in the
+   owner's approved secure storage for recovery.
 
 6. After the workflow is on `main`, open a disposable trusted same-repository
    PR. Verify the page and advancing clock, push another commit and confirm
