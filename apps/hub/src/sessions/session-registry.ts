@@ -1,6 +1,7 @@
 import type { DisplaySceneSetBody } from '@teletron/protocol';
 import type { SourceRunner } from '../sources/source-runner.js';
 import { envelope } from './envelope.js';
+import { sendScene } from './scene-frames.js';
 export type Session = {
   id: string;
   tokenId: string;
@@ -47,6 +48,16 @@ export class SessionRegistry {
       session.send(message);
       queued = true;
     }
+    return queued;
+  }
+  publishScene(nodeId: string, scene: DisplaySceneSetBody) {
+    let queued = false;
+    for (const session of this.sessions.values()) {
+      if (session.nodeId !== nodeId || !session.displayAddresses.includes(scene.address)) continue;
+      sendScene(session.send, { limit: session.maxJsonBytes }, scene, this.sources?.snapshots(scene) ?? []);
+      queued = true;
+    }
+    this.sceneChanged(nodeId, scene);
     return queued;
   }
   ready(session: Session, scenes: DisplaySceneSetBody[]) {

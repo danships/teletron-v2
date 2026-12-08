@@ -5,7 +5,6 @@ import type { NodeRepository } from '../nodes/node-repository.js';
 import { SessionRegistry, type Log } from './session-registry.js';
 import { attach } from './session-connection.js';
 import type { SceneRepository } from '../scenes/scene-repository.js';
-import { envelope } from './envelope.js';
 import { SourceRunner } from '../sources/source-runner.js';
 import type { SourceDefinition } from '../sources/source-types.js';
 export function createSessionServer(
@@ -17,12 +16,7 @@ export function createSessionServer(
   const sources = new SourceRunner(generation, options.sources ?? [], log);
   const registry = new SessionRegistry(log, sources);
   options.scenes?.onAssignment(
-    (nodeId, address, body) => {
-      const data = sources.snapshots(body);
-      const sent = registry.publish(nodeId, address, envelope('display.scene.set', { ...body, data }));
-      registry.sceneChanged(nodeId, body);
-      return sent;
-    },
+    (nodeId, _address, body) => registry.publishScene(nodeId, body),
     (nodeId, address) => registry.closeDisplay(nodeId, address),
     (nodeId, address, bytes) => registry.canReceive(nodeId, address, bytes)
   );
@@ -39,6 +33,7 @@ export function createSessionServer(
   return {
     http,
     registry,
+    sources,
     close: async () => {
       stopping = true;
       for (const socket of ws.clients) socket.close(1012);

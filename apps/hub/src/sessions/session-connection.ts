@@ -4,7 +4,7 @@ import { authenticate, type Connection } from './session-authenticator.js';
 import { ControlQueue } from './control-queue.js';
 import { heartbeat } from './heartbeat.js';
 import { errorFrame, inputError, route } from './message-router.js';
-import { envelope } from './envelope.js';
+import { sendScene } from './scene-frames.js';
 type Context = Pick<Connection, 'nodes' | 'scenes' | 'registry' | 'sources' | 'generation' | 'log'> & {
   cleanup: ((id: string) => void) | undefined;
 };
@@ -79,11 +79,8 @@ function handle(data: RawData, binary: boolean, state: Connection) {
           if (state.closed || !node || !state.scenes) return;
           const scene = await state.scenes.assigned(node, address);
           if (state.closed) return;
-          state.send(
-            scene
-              ? envelope('display.scene.set', { ...scene, data: state.sources.snapshots(scene) })
-              : errorFrame('NOT_FOUND', id)
-          );
+          if (scene) sendScene(state.send, { limit: state.limit }, scene, state.sources.snapshots(scene));
+          else state.send(errorFrame('NOT_FOUND', id));
           if (!state.closed) state.scenes.markDeliveryReconciled(address);
         })
         .catch(() => state.close(4008))

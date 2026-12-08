@@ -1,7 +1,9 @@
-import type { DisplayDataUpdateBody } from '@teletron/protocol';
+import type { DisplayDataUpdateBody, SceneModule } from '@teletron/protocol';
+import { z } from 'zod';
 
-export type SourceId = 'weather.home' | 'youtube.followers';
-export type SourceValue = Record<string, unknown>;
+export const sourceValueSchema = z.record(z.string(), z.json());
+export type SourceId = NonNullable<SceneModule['source']>;
+export type SourceValue = z.infer<typeof sourceValueSchema>;
 export type SourceDefinition = {
   id: SourceId;
   intervalMs: number;
@@ -12,6 +14,6 @@ export type SourceDefinition = {
 export type VisibleScene = {
   address: string;
   sceneRev: number;
-  scene: { modules: { id: string; source?: string | undefined }[] };
+  scene: { modules: Pick<SceneModule, 'id' | 'source'>[] };
 };
 export type SendData = (body: DisplayDataUpdateBody) => void;

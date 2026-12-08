@@ -1,10 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
-import { z } from 'zod';
 import { sourceCache, type SourceState } from './source-cache.js';
 import { SourceSubscriptions, type Subscription } from './source-subscriptions.js';
 import type { SendData, SourceDefinition, SourceId, SourceValue, VisibleScene } from './source-types.js';
+import { sourceValueSchema } from './source-types.js';
 
-const valueSchema = z.record(z.string(), z.json());
 export class SourceRunner {
   private readonly states: Map<SourceId, SourceState>;
   private readonly subscriptions = new SourceSubscriptions();
@@ -45,7 +44,7 @@ export class SourceRunner {
   }
   snapshots(scene: VisibleScene) {
     return scene.scene.modules.flatMap((module) => {
-      const state = this.states.get(module.source as SourceId);
+      const state = module.source ? this.states.get(module.source) : undefined;
       return state?.value && state.revision
         ? [{ moduleId: module.id, data: state.value, dataRev: state.revision }]
         : [];
@@ -88,7 +87,7 @@ export class SourceRunner {
     clearTimeout(state.run.timeout);
     delete state.run;
     state.completedAt = Date.now();
-    const parsed = valueSchema.safeParse(result);
+    const parsed = sourceValueSchema.safeParse(result);
     if (parsed.success) {
       state.success = true;
       state.retrievedAt = Date.now();
@@ -96,7 +95,7 @@ export class SourceRunner {
       this.log({ event: 'source.refresh', sourceId: state.definition.id, outcome: 'success' });
     } else {
       this.log({ event: 'source.refresh', sourceId: state.definition.id, outcome: 'failure', category: 'unavailable' });
-      if (!state.success) this.update(state, valueSchema.parse(state.definition.unavailable));
+      if (!state.success) this.update(state, sourceValueSchema.parse(state.definition.unavailable));
     }
     if (this.count(state.definition.id)) this.schedule(state, state.definition.intervalMs);
   }

@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SourceRunner } from './source-runner.js';
+import type { SourceValue } from './source-types.js';
 
 const generation = randomUUID();
 const scene = (modules = ['one']) => ({
   address: 'pi/hdmi',
   sceneRev: 1,
-  scene: { modules: modules.map((id) => ({ id, source: 'weather.home' })) },
+  scene: { modules: modules.map((id) => ({ id, source: 'weather.home' as const })) },
 });
 const flush = async () => {
   await vi.advanceTimersByTimeAsync(0);
@@ -14,7 +15,7 @@ const flush = async () => {
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 function fixture() {
-  const fetch = vi.fn<(signal: AbortSignal) => Promise<Record<string, unknown>>>().mockResolvedValue({ value: 1 });
+  const fetch = vi.fn<(signal: AbortSignal) => Promise<SourceValue>>().mockResolvedValue({ value: 1 });
   const send = vi.fn();
   const log = vi.fn();
   const runner = new SourceRunner(
@@ -69,7 +70,7 @@ it('AT-SR06–07: retains success on failure and emits unavailable on initial fa
 });
 it('AT-SR09: ignores a retired result after a new subscription', async () => {
   const f = fixture();
-  let resolve!: (value: Record<string, unknown>) => void;
+  let resolve!: (value: SourceValue) => void;
   f.fetch.mockImplementationOnce(
     () =>
       new Promise((done) => {
@@ -87,7 +88,7 @@ it('AT-SR09: ignores a retired result after a new subscription', async () => {
 });
 it('aborts timed-out work, retries, and ignores the late result', async () => {
   const f = fixture();
-  let resolve!: (value: Record<string, unknown>) => void;
+  let resolve!: (value: SourceValue) => void;
   let signal!: AbortSignal;
   f.fetch.mockImplementationOnce((input) => {
     signal = input;
