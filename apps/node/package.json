@@ -7,7 +7,7 @@
     "node": "24.x"
   },
   "scripts": {
-    "dev": "tsc -b && tsx watch --env-file-if-exists=../../.env src/index.ts",
+    "dev": "tsc -b && node dev-watch.mjs",
     "start": "node --env-file-if-exists=../../.env dist/index.js"
   },
   "dependencies": {

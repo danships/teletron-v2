@@ -47,7 +47,9 @@ export function renderComponent(
   const update = () => {
     const value = resolve(component.value, data);
     element.textContent =
-      component.type === 'icon' && value !== 'Unavailable' ? (icons[value] ?? icons['weather-unknown'] ?? '') : value;
+      component.type === 'icon' && value !== 'Unavailable'
+        ? ((Object.hasOwn(icons, value) ? icons[value] : icons['weather-unknown']) ?? '')
+        : value;
   };
   update();
   if (component.value.type === 'clock') clocks.push({ update, seconds: component.value.format === 'HH:mm:ss' });

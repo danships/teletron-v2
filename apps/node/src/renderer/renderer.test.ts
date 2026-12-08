@@ -2,7 +2,7 @@ import { Window } from 'happy-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { renderScene } from './scene-renderer.js';
 import { createRenderState } from './render-state.js';
-import { sceneSchema } from '@teletron/protocol';
+import { componentSchema, sceneSchema } from '@teletron/protocol';
 import { renderComponent } from './components.js';
 
 const scene = {
@@ -165,30 +165,26 @@ describe('renderer acceptance', () => {
     expect(element.querySelector('img')).toBeNull();
     expect(element.textContent).toContain('<img src=x>');
     expect(element.querySelector('.icon')?.textContent).toBe('☁');
+    expect(
+      renderComponent(document, component.component, { icon: 'toString' }, []).querySelector('.icon')?.textContent
+    ).toBe('☁');
+    expect(
+      renderComponent(document, component.component, { icon: 'constructor' }, []).querySelector('.icon')?.textContent
+    ).toBe('☁');
     expect(element.className).toBe('stack column align-center gap-large');
   });
 
   it('maps all permitted style tokens to renderer classes', () => {
     const document = new Window().document as unknown as Document;
     for (const { size, weight, tone } of styles) {
-      const parsed = sceneSchema.parse({
-        ...scene,
-        modules: [
-          {
-            ...scene.modules[0],
-            component: {
-              type: 'text',
-              value: { type: 'literal', value: 'value' },
-              size,
-              weight,
-              tone,
-            },
-          },
-        ],
+      const component = componentSchema.parse({
+        type: 'text',
+        value: { type: 'literal', value: 'value' },
+        size,
+        weight,
+        tone,
       });
-      const component = parsed.modules[0];
-      if (!component) throw new Error('Missing component');
-      const element = renderComponent(document, component.component, undefined, []);
+      const element = renderComponent(document, component, undefined, []);
       expect(element.className).toBe(`text size-${size} weight-${weight} tone-${tone}`);
       expect(element.textContent).toBe('value');
     }
@@ -210,37 +206,22 @@ describe('renderer acceptance', () => {
     ];
     for (const direction of ['row', 'column']) {
       for (const alignment of ['start', 'center', 'end']) {
-        const parsed = sceneSchema.parse({
-          ...scene,
-          modules: [
-            {
-              ...scene.modules[0],
-              component: {
-                type: 'stack',
-                direction,
-                alignment,
-                gap: 'none',
-                children: icons.slice(0, 8).map((value) => ({ type: 'icon', value: { type: 'literal', value } })),
-              },
-            },
-          ],
+        const component = componentSchema.parse({
+          type: 'stack',
+          direction,
+          alignment,
+          gap: 'none',
+          children: icons.slice(0, 8).map((value) => ({ type: 'icon', value: { type: 'literal', value } })),
         });
-        const component = parsed.modules[0];
-        if (!component) throw new Error('Missing component');
-        const element = renderComponent(document, component.component, undefined, []);
+        const element = renderComponent(document, component, undefined, []);
         expect(element.className).toBe(`stack ${direction} align-${alignment} gap-none`);
         expect(element.querySelectorAll('.icon')).toHaveLength(8);
         expect([...element.children].every((child) => child.textContent && child.children.length === 0)).toBe(true);
       }
     }
     for (const icon of icons.slice(8)) {
-      const parsed = sceneSchema.parse({
-        ...scene,
-        modules: [{ ...scene.modules[0], component: { type: 'icon', value: { type: 'literal', value: icon } } }],
-      });
-      const component = parsed.modules[0];
-      if (!component) throw new Error('Missing component');
-      expect(renderComponent(document, component.component, undefined, []).textContent).not.toBe('');
+      const component = componentSchema.parse({ type: 'icon', value: { type: 'literal', value: icon } });
+      expect(renderComponent(document, component, undefined, []).textContent).not.toBe('');
     }
   });
 });

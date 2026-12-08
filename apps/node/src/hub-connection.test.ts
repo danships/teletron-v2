@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sessionMessageSchema } from '@teletron/protocol';
 import { startNode } from './hub-connection.js';
 import { ReconnectPolicy } from './reconnect-policy.js';
+import { nextState, readStates } from './renderer/sse.fixture.js';
 
 const nodeId = '00000000-0000-4000-8000-000000000001';
 const generation = '00000000-0000-4000-8000-000000000002';
@@ -155,31 +156,20 @@ it('AT-R09 and AT-R08 publish cached state offline until the hub session is read
   const f = fixture();
   stop = await startNode({ ...f.environment, NODE_RENDERER_PORT: '18083' }, { ...f.options, renderer: true });
   const response = await fetch('http://127.0.0.1:18083/events');
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error('Missing stream');
-  const decoder = new TextDecoder();
-  const firstChunk = await reader.read();
-  const first = decoder.decode(firstChunk.value);
-  expect(first).toContain('"sceneRev":2');
-  expect(first).toContain('"offline":true');
-  expect(first).not.toContain(token);
+  if (!response.body) throw new Error('Missing stream');
+  const states = readStates(response.body);
+  const first = await nextState(states);
+  expect(first).toMatchObject({ offline: true, display: { sceneRev: 2 } });
+  expect(JSON.stringify(first)).not.toContain(token);
   f.hub.open();
   f.hub.welcome();
   f.hub.scene(3);
-  const replayChunk = await reader.read();
-  const replay = decoder.decode(replayChunk.value);
-  expect(replay).toContain('"sceneRev":3');
-  expect(replay).toContain('"offline":true');
+  expect(await nextState(states)).toMatchObject({ offline: true, display: { sceneRev: 3 } });
   f.hub.frame('session.ready');
-  const readyChunk = await reader.read();
-  const ready = decoder.decode(readyChunk.value);
-  expect(ready).toContain('"offline":false');
+  expect(await nextState(states)).toMatchObject({ offline: false });
   f.hub.close(4004);
-  const offlineChunk = await reader.read();
-  const offline = decoder.decode(offlineChunk.value);
-  expect(offline).toContain('"offline":true');
-  expect(offline).toContain('"sceneRev":3');
-  await reader.cancel();
+  expect(await nextState(states)).toMatchObject({ offline: true, display: { sceneRev: 3 } });
+  await states.return(undefined);
 });
 
 it('AT-N02 rejects invalid config before cache or socket work and omits the token', async () => {
