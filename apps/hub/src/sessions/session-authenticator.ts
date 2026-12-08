@@ -3,12 +3,16 @@ import { classifyManifestGrants, decodeSessionMessage, negotiateProtocolVersion 
 import type { NodeRepository } from '../nodes/node-repository.js';
 import type { SceneRepository } from '../scenes/scene-repository.js';
 import type { NodeRecord } from '../nodes/node-record.js';
-import { envelope, errorFrame } from './message-router.js';
+import { errorFrame } from './message-router.js';
+import { envelope } from './envelope.js';
 import type { Log, Session, SessionRegistry } from './session-registry.js';
+import type { SourceRunner } from '../sources/source-runner.js';
+import type { DisplaySceneSetBody } from '@teletron/protocol';
 export type Connection = Pick<Session, 'id' | 'close'> & {
   nodes: NodeRepository;
   scenes: SceneRepository | undefined;
   registry: SessionRegistry;
+  sources: SourceRunner;
   log: Log;
   generation: string;
   session: Session | undefined;
@@ -74,21 +78,51 @@ export async function authenticate(input: string, context: Connection) {
       capabilities,
     };
     context.send(envelope('welcome', welcome, hello.id));
-    await replay(context, session, node, body.resume.sceneRev);
+    await replay(context, session, node, body.resume);
   });
 }
-async function replay(context: Connection, session: Session, node: NodeRecord, revision: number | null) {
+async function replay(
+  context: Connection,
+  session: Session,
+  node: NodeRecord,
+  resume: { sceneRev: number | null; dataRevisions: { moduleId: string; generation: string; sequence: number }[] }
+) {
+  const visible: DisplaySceneSetBody[] = [];
   if (context.scenes) {
     for (const address of session.displayAddresses) {
       const assigned = await context.scenes.assigned(node, address);
       if (assigned) {
-        const checkOnly = session.displayAddresses.length === 1 && assigned.sceneRev === revision;
-        context.send(envelope('display.scene.set', assigned), { checkOnly });
+        visible.push(assigned);
+        replayScene(context, assigned, resume, session.displayAddresses.length === 1);
       }
       if (context.closed) return;
       context.scenes.markDeliveryReconciled(address);
     }
   }
-  if (!context.closed && context.registry.current(session.tokenId)?.id === session.id)
+  if (!context.closed && context.registry.current(session.tokenId)?.id === session.id) {
     context.send(envelope('session.ready', {}));
+    context.registry.ready(session, visible);
+  }
+}
+function replayScene(
+  context: Connection,
+  assigned: DisplaySceneSetBody,
+  resume: { sceneRev: number | null; dataRevisions: { moduleId: string; generation: string; sequence: number }[] },
+  single: boolean
+) {
+  const data = context.sources.snapshots(assigned);
+  const checkOnly = single && assigned.sceneRev === resume.sceneRev;
+  context.send(envelope('display.scene.set', { ...assigned, data }), { checkOnly });
+  if (!checkOnly) return;
+  for (const snapshot of data) {
+    const previous = resume.dataRevisions.find((item) => item.moduleId === snapshot.moduleId);
+    if (
+      !previous ||
+      previous.generation !== snapshot.dataRev.generation ||
+      previous.sequence < snapshot.dataRev.sequence
+    )
+      context.send(
+        envelope('display.data.update', { address: assigned.address, sceneRev: assigned.sceneRev, ...snapshot })
+      );
+  }
 }

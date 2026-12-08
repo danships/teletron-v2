@@ -3,8 +3,9 @@ import type { RawData, WebSocket } from 'ws';
 import { authenticate, type Connection } from './session-authenticator.js';
 import { ControlQueue } from './control-queue.js';
 import { heartbeat } from './heartbeat.js';
-import { envelope, errorFrame, inputError, route } from './message-router.js';
-type Context = Pick<Connection, 'nodes' | 'scenes' | 'registry' | 'generation' | 'log'> & {
+import { errorFrame, inputError, route } from './message-router.js';
+import { envelope } from './envelope.js';
+type Context = Pick<Connection, 'nodes' | 'scenes' | 'registry' | 'sources' | 'generation' | 'log'> & {
   cleanup: ((id: string) => void) | undefined;
 };
 const pendingResync = new WeakMap<Connection, Set<string>>();
@@ -78,7 +79,11 @@ function handle(data: RawData, binary: boolean, state: Connection) {
           if (state.closed || !node || !state.scenes) return;
           const scene = await state.scenes.assigned(node, address);
           if (state.closed) return;
-          state.send(scene ? envelope('display.scene.set', scene) : errorFrame('NOT_FOUND', id));
+          state.send(
+            scene
+              ? envelope('display.scene.set', { ...scene, data: state.sources.snapshots(scene) })
+              : errorFrame('NOT_FOUND', id)
+          );
           if (!state.closed) state.scenes.markDeliveryReconciled(address);
         })
         .catch(() => state.close(4008))

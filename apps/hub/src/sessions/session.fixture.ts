@@ -11,6 +11,7 @@ import { NodeRepository } from '../nodes/node-repository.js';
 import { createSessionServer } from './websocket-server.js';
 import { SceneRepository } from '../scenes/scene-repository.js';
 import type { SceneRecord } from '../scenes/scene-record.js';
+import type { SourceDefinition } from '../sources/source-types.js';
 export function frame<T = Record<string, never>>(type: string, body: T = {} as T) {
   return { v: 1, id: randomUUID(), ts: Date.now(), type, body };
 }
@@ -37,7 +38,7 @@ function makeScenes(nodes: NodeRepository) {
   };
   return new SceneRepository(nodes, sceneStorage as unknown as Repository<SceneRecord>);
 }
-export async function fixture() {
+export async function fixture(sources: SourceDefinition[] = []) {
   const credential = createCredential(
     ['hdmi', 'other'].map((instance) => ({ type: 'display:web', instance, scope: 'local' }))
   );
@@ -50,7 +51,7 @@ export async function fixture() {
   const scenes = makeScenes(nodes);
   const cleanup: Mock<(id: string) => void> = vi.fn();
   const log: Mock<(entry: Record<string, string | number>) => void> = vi.fn();
-  const server = createSessionServer(nodes, { cleanup, log, scenes });
+  const server = createSessionServer(nodes, { cleanup, log, scenes, sources });
   await new Promise<void>((resolve) => server.http.listen(0, '127.0.0.1', resolve));
   const address = server.http.address();
   if (!address || typeof address === 'string') throw new Error('No port');

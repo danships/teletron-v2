@@ -1,15 +1,7 @@
-import { randomUUID } from 'node:crypto';
 import { decodeJsonMessage, decodeSessionMessage } from '@teletron/protocol';
 import type { ErrorCode, DecodedSessionMessage, SessionMessage } from '@teletron/protocol';
 import type { Session } from './session-registry.js';
-export const envelope = (type: string, body: unknown, reference?: string) => ({
-  v: 1,
-  type,
-  id: randomUUID(),
-  ts: Date.now(),
-  body,
-  ...(reference ? { ref: reference } : {}),
-});
+import { envelope } from './envelope.js';
 export const errorFrame = (code: ErrorCode, reference?: string) =>
   envelope('error', { code, message: code, retryable: false }, reference);
 export function inputError(code: ErrorCode, input: string) {
