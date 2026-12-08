@@ -1,0 +1,11 @@
+FROM node:24.22.2-slim AS build
+WORKDIR /app
+COPY . .
+RUN corepack enable && pnpm install --frozen-lockfile --ignore-scripts && pnpm build
+
+FROM node:24.22.2-slim
+WORKDIR /app
+COPY --from=build /app /app
+USER node
+EXPOSE 8081
+CMD ["node", "scripts/preview/start.mjs"]

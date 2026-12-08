@@ -15,7 +15,9 @@ const css =
     return `.rows-${n}{grid-template-rows:repeat(${n},1fr)}.columns-${n}{grid-template-columns:repeat(${n},1fr)}.row-${n}{grid-row-start:${n}}.column-${n}{grid-column-start:${n}}.row-span-${n}{grid-row-end:span ${n}}.column-span-${n}{grid-column-end:span ${n}}`;
   }).join('');
 
-export async function startRendererServer(port: number, state: ReturnType<typeof createRenderState>) {
+type RenderStore = ReturnType<typeof createRenderState>;
+
+export async function startRendererServer(port: number, state: RenderStore, host = '127.0.0.1') {
   const clients = new Map<ServerResponse, { blocked: boolean; pending?: RenderState }>();
   const event = (value: RenderState) => `event: state\ndata: ${JSON.stringify(value)}\n\n`;
   const unsubscribe = state.subscribe((value) => {
@@ -63,8 +65,8 @@ export async function startRendererServer(port: number, state: ReturnType<typeof
       .catch(() => response.writeHead(500).end());
   });
   server.on('close', unsubscribe);
-  await new Promise<void>((resolve, reject) => server.once('error', reject).listen(port, '127.0.0.1', resolve));
-  console.log(`Renderer listening on 127.0.0.1:${(server.address() as AddressInfo).port}`);
+  await new Promise<void>((resolve, reject) => server.once('error', reject).listen(port, host, resolve));
+  console.log(`Renderer listening on ${host}:${(server.address() as AddressInfo).port}`);
   return {
     address: () => server.address() as AddressInfo,
     close: () => {

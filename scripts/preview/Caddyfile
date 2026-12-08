@@ -1,0 +1,11 @@
+{
+	admin unix//run/teletron-preview-caddy/admin.sock
+}
+
+http://:8765 {
+	bind 127.0.0.1
+	import /etc/caddy/teletron-previews/*.caddy
+	handle {
+		respond 404
+	}
+}

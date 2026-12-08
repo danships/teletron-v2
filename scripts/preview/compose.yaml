@@ -1,0 +1,34 @@
+services:
+  app:
+    image: ${PREVIEW_IMAGE}
+    environment:
+      DATABASE_URL: mysql://preview:${PREVIEW_DB_PASSWORD}@db:3306/preview
+    ports:
+      - '127.0.0.1::8081'
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'node', 'scripts/preview/check.mjs']
+      interval: 3s
+      timeout: 6s
+      retries: 12
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    mem_limit: 512m
+    pids_limit: 128
+    restart: unless-stopped
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: preview
+      MYSQL_USER: preview
+      MYSQL_PASSWORD: ${PREVIEW_DB_PASSWORD}
+      MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+    healthcheck:
+      test: ['CMD-SHELL', 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h127.0.0.1 -upreview preview -e "SELECT 1"']
+      interval: 3s
+      timeout: 5s
+      retries: 25
+    mem_limit: 768m
+    restart: unless-stopped
