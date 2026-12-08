@@ -45,6 +45,7 @@ it('AT-S03: a live assignment is cached before exactly one display.state acknowl
       NODE_TOKEN: f.credential.token,
       NODE_INSTANCE: 'hdmi',
       NODE_STATE_DIR: directory,
+      NODE_RENDERER_PORT: '18081',
     },
   });
   const exited = once(child, 'exit');

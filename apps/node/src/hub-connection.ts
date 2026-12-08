@@ -16,6 +16,8 @@ import { displayManifest } from './manifest.js';
 import { ReconnectPolicy } from './reconnect-policy.js';
 import { cacheStore } from './state/cache-store.js';
 import { applyData, applyScene, resumeState } from './state/display-state.js';
+import { createRenderState } from './renderer/render-state.js';
+import { startRendererServer } from './renderer/renderer-server.js';
 
 type TerminalStatus = 'unsupported-protocol' | 'unauthorized' | 'frame-limit' | 'replaced';
 const terminal = new Map<number, TerminalStatus>([
@@ -30,6 +32,7 @@ type Options = {
   socket?: (url: string) => Socket;
   status?: (status: NodeStatus) => void;
   random?: () => number;
+  renderer?: boolean;
 };
 
 export async function startNode(environment: NodeJS.ProcessEnv, options: Options = {}) {
@@ -43,6 +46,10 @@ export async function startNode(environment: NodeJS.ProcessEnv, options: Options
   const socket = options.socket ?? ((url) => new WebSocket(url));
   const url = new URL('/ws', config.HUB_URL).href;
   const loaded = await cache.load(address).catch(() => status('cache-unavailable'));
+  const render = createRenderState();
+  if (loaded) render.update(loaded);
+  const renderer =
+    options.renderer === false ? undefined : await startRendererServer(config.NODE_RENDERER_PORT, render);
   const display = { address, cache, state: loaded ?? undefined };
   let retry: ReturnType<typeof setTimeout> | undefined;
   let currentSocket: Socket | undefined;
@@ -51,6 +58,7 @@ export async function startNode(environment: NodeJS.ProcessEnv, options: Options
   function connect() {
     if (stopped) return;
     status('connecting');
+    render.ready(false);
     const hello: HelloBody = {
       nodeId: config.NODE_ID,
       nodeName: config.NODE_NAME,
@@ -65,16 +73,19 @@ export async function startNode(environment: NodeJS.ProcessEnv, options: Options
       ready: () => {
         policy.ready();
         status('ready');
+        render.ready(true);
       },
       cacheError: () => status('cache-unavailable'),
       closed: (code, pending) => {
         if (stopped) return;
+        render.ready(false);
         const blocked = terminal.get(code);
         if (blocked) return status(blocked);
         const delay = policy.next();
         status('offline');
         retry = setTimeout(() => void pending.then(connect), delay);
       },
+      changed: () => display.state && render.update(display.state),
     });
   }
 
@@ -83,6 +94,7 @@ export async function startNode(environment: NodeJS.ProcessEnv, options: Options
     stopped = true;
     clearTimeout(retry);
     currentSocket?.close();
+    renderer?.close();
   };
 }
 
@@ -90,6 +102,7 @@ type Display = { address: string; cache: ReturnType<typeof cacheStore>; state: D
 type SessionHooks = {
   ready: () => void;
   cacheError: () => void;
+  changed: () => void;
   closed: (code: number, pending: Promise<void>) => void;
 };
 
@@ -194,6 +207,7 @@ class HubSession {
     if (!next) return;
     await cache.save(next);
     this.display.state = next;
+    this.hooks.changed();
     this.applied = true;
     this.ack();
   }

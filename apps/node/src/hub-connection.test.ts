@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sessionMessageSchema } from '@teletron/protocol';
 import { startNode } from './hub-connection.js';
 import { ReconnectPolicy } from './reconnect-policy.js';
+import { nextState, readStates } from './renderer/sse.fixture.js';
 
 const nodeId = '00000000-0000-4000-8000-000000000001';
 const generation = '00000000-0000-4000-8000-000000000002';
@@ -34,7 +35,7 @@ const snapshot = (sequence: number, epoch = generation) => ({
 });
 
 class FakeHub extends EventTarget {
-  readyState = 0;
+  readyState: 0 | 1 | 2 | 3 = 0;
   messages: ReturnType<typeof sessionMessageSchema.parse>[] = [];
   send(input: string) {
     this.messages.push(sessionMessageSchema.parse(JSON.parse(input)));
@@ -96,7 +97,7 @@ function fixture() {
   };
   const status = vi.fn();
   const socket = vi.fn(() => hub);
-  return { hub, environment, socket, status, options: { socket, status, random: () => 0 } };
+  return { hub, environment, socket, status, options: { socket, status, random: () => 0, renderer: false } };
 }
 
 async function start(f: ReturnType<typeof fixture>) {
@@ -148,6 +149,27 @@ it('AT-N01, AT-N08 and AT-N09 resume the private durable cache after an interrup
   await start(corrupt);
   expect(corrupt.status).toHaveBeenCalledWith('cache-unavailable');
   expect(corrupt.hub.messages[0]).toMatchObject({ body: { resume: { sceneRev: null, dataRevisions: [] } } });
+});
+
+it('AT-R09 and AT-R08 publish cached state offline until the hub session is ready', async () => {
+  await seed(fixture(), 2);
+  const f = fixture();
+  stop = await startNode({ ...f.environment, NODE_RENDERER_PORT: '18083' }, { ...f.options, renderer: true });
+  const response = await fetch('http://127.0.0.1:18083/events');
+  if (!response.body) throw new Error('Missing stream');
+  const states = readStates(response.body);
+  const first = await nextState(states);
+  expect(first).toMatchObject({ offline: true, display: { sceneRev: 2 } });
+  expect(JSON.stringify(first)).not.toContain(token);
+  f.hub.open();
+  f.hub.welcome();
+  f.hub.scene(3);
+  expect(await nextState(states)).toMatchObject({ offline: true, display: { sceneRev: 3 } });
+  f.hub.frame('session.ready');
+  expect(await nextState(states)).toMatchObject({ offline: false });
+  f.hub.close(4004);
+  expect(await nextState(states)).toMatchObject({ offline: true, display: { sceneRev: 3 } });
+  await states.return(undefined);
 });
 
 it('AT-N02 rejects invalid config before cache or socket work and omits the token', async () => {
