@@ -3,12 +3,17 @@ import { classifyManifestGrants, decodeSessionMessage, negotiateProtocolVersion 
 import type { NodeRepository } from '../nodes/node-repository.js';
 import type { SceneRepository } from '../scenes/scene-repository.js';
 import type { NodeRecord } from '../nodes/node-record.js';
-import { envelope, errorFrame } from './message-router.js';
+import { errorFrame } from './message-router.js';
+import { envelope } from './envelope.js';
 import type { Log, Session, SessionRegistry } from './session-registry.js';
+import type { SourceRunner } from '../sources/source-runner.js';
+import type { DisplaySceneSetBody, ResumeState } from '@teletron/protocol';
+import { sendScene } from './scene-frames.js';
 export type Connection = Pick<Session, 'id' | 'close'> & {
   nodes: NodeRepository;
   scenes: SceneRepository | undefined;
   registry: SessionRegistry;
+  sources: SourceRunner;
   log: Log;
   generation: string;
   session: Session | undefined;
@@ -74,21 +79,31 @@ export async function authenticate(input: string, context: Connection) {
       capabilities,
     };
     context.send(envelope('welcome', welcome, hello.id));
-    await replay(context, session, node, body.resume.sceneRev);
+    await replay(context, session, node, body.resume);
   });
 }
-async function replay(context: Connection, session: Session, node: NodeRecord, revision: number | null) {
-  if (context.scenes) {
+async function replay(context: Connection, session: Session, node: NodeRecord, resume: ResumeState) {
+  const visible = await assignedScenes(context, session, node);
+  if (context.closed || context.registry.current(session.tokenId)?.id !== session.id) return;
+  for (const scene of visible)
+    sendScene(
+      context.send,
+      { limit: context.limit, resume: session.displayAddresses.length === 1 ? resume : undefined },
+      scene,
+      context.sources.snapshots(scene)
+    );
+  if (context.closed) return;
+  context.registry.ready(session, visible);
+  if (!context.closed) context.send(envelope('session.ready', {}));
+}
+async function assignedScenes(context: Connection, session: Session, node: NodeRecord) {
+  const visible: DisplaySceneSetBody[] = [];
+  if (context.scenes)
     for (const address of session.displayAddresses) {
       const assigned = await context.scenes.assigned(node, address);
-      if (assigned) {
-        const checkOnly = session.displayAddresses.length === 1 && assigned.sceneRev === revision;
-        context.send(envelope('display.scene.set', assigned), { checkOnly });
-      }
-      if (context.closed) return;
+      if (assigned) visible.push(assigned);
+      if (context.closed) break;
       context.scenes.markDeliveryReconciled(address);
     }
-  }
-  if (!context.closed && context.registry.current(session.tokenId)?.id === session.id)
-    context.send(envelope('session.ready', {}));
+  return visible;
 }

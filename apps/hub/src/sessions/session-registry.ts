@@ -1,3 +1,7 @@
+import type { DisplaySceneSetBody } from '@teletron/protocol';
+import type { SourceRunner } from '../sources/source-runner.js';
+import { envelope } from './envelope.js';
+import { sendScene } from './scene-frames.js';
 export type Session = {
   id: string;
   tokenId: string;
@@ -10,7 +14,11 @@ export type Session = {
 export type Log = (entry: Record<string, string | number>) => void;
 export class SessionRegistry {
   private readonly sessions = new Map<string, Session>();
-  constructor(private readonly log: Log) {}
+  private readonly readySessions = new Set<string>();
+  constructor(
+    private readonly log: Log,
+    private readonly sources?: SourceRunner
+  ) {}
   current(tokenId: string) {
     return this.sessions.get(tokenId);
   }
@@ -25,6 +33,8 @@ export class SessionRegistry {
     }
   }
   remove(session: Session) {
+    this.readySessions.delete(session.id);
+    for (const address of session.displayAddresses) this.sources?.remove(`${session.id}:${address}`);
     if (this.current(session.tokenId)?.id === session.id) this.sessions.delete(session.tokenId);
     this.log({ event: 'absent', nodeId: session.nodeId, tokenId: session.tokenId, sessionId: session.id });
   }
@@ -39,6 +49,38 @@ export class SessionRegistry {
       queued = true;
     }
     return queued;
+  }
+  publishScene(nodeId: string, scene: DisplaySceneSetBody) {
+    let queued = false;
+    for (const session of this.sessions.values()) {
+      if (session.nodeId !== nodeId || !session.displayAddresses.includes(scene.address)) continue;
+      sendScene(session.send, { limit: session.maxJsonBytes }, scene, this.sources?.snapshots(scene) ?? []);
+      queued = true;
+    }
+    this.sceneChanged(nodeId, scene);
+    return queued;
+  }
+  ready(session: Session, scenes: DisplaySceneSetBody[]) {
+    this.readySessions.add(session.id);
+    for (const scene of scenes) this.subscribe(session, scene, true);
+  }
+  sceneChanged(nodeId: string, scene: DisplaySceneSetBody) {
+    for (const session of this.sessions.values()) {
+      if (
+        session.nodeId === nodeId &&
+        session.displayAddresses.includes(scene.address) &&
+        this.readySessions.has(session.id)
+      )
+        this.subscribe(session, scene, true);
+    }
+  }
+  private subscribe(session: Session, scene: DisplaySceneSetBody, replayed: boolean) {
+    this.sources?.set(
+      `${session.id}:${scene.address}`,
+      scene,
+      (body) => session.send(envelope('display.data.update', body)),
+      replayed
+    );
   }
   closeDisplay(nodeId: string, address: string) {
     for (const session of this.sessions.values()) {
