@@ -13,7 +13,8 @@ and the control socket is in an owner-only directory. The host publishes the
 renderer through Traefik over `preview-net` without any published host ports.
 Replacement removes the old container and starts with a new SQLite database
 and display cache in the container filesystem. The update can briefly interrupt
-the preview. Closing the PR removes its route and the URL returns `404`.
+the preview. Closing the PR removes its route and the URL returns `404`, even
+if the PR has been retargeted to a different base branch.
 
 ## Deployment
 
@@ -92,5 +93,6 @@ Once `main` has the workflow and the host owner has confirmed SSH, open a
 disposable same-repository PR and verify the HTTPS page and advancing clock.
 Record the revision header and display address from the SSE state. Push
 another commit and verify the same URL with the new revision header and a
-fresh display address. Close the PR and confirm the URL returns `404`.
+fresh display address. Retarget the PR to another base branch, then close it
+and confirm the URL returns `404` and the preview comment says it was removed.
 Check an existing Thoth preview before and after the lifecycle.

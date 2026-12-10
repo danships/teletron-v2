@@ -2,7 +2,6 @@ name: Teletron PR preview
 
 on:
   pull_request_target:
-    branches: [main]
     types: [opened, synchronize, reopened, closed]
 
 permissions: {}
@@ -21,6 +20,7 @@ jobs:
   build:
     if: >-
       github.ref == 'refs/heads/main' && github.event.action != 'closed' &&
+      github.base_ref == 'main' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
     runs-on: ubuntu-latest
@@ -48,12 +48,13 @@ jobs:
 
   publish:
     needs: build
+    # pull_request_target runs from the default branch, even for a retargeted PR.
     if: >-
       always() && !cancelled() &&
       github.ref == 'refs/heads/main' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) &&
-      (needs.build.result == 'success' || github.event.action == 'closed')
+      (github.event.action == 'closed' || (github.base_ref == 'main' && needs.build.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 12
     concurrency:
@@ -94,7 +95,8 @@ jobs:
           expected=open
           if [[ $EVENT == closed ]]; then expected=closed; fi
           jq -e --arg state "$expected" --arg sha "$REVISION" --arg repo "$GITHUB_REPOSITORY" \
-            '.state == $state and .head.sha == $sha and .head.repo.full_name == $repo and .base.ref == "main"' \
+            '.state == $state and .head.sha == $sha and .head.repo.full_name == $repo and
+             ($state == "closed" or .base.ref == "main")' \
             <<< "$status" >/dev/null || exit 0
 
           : "${VM_HOST:?Set TELETRON_PREVIEW_VM_HOST}" "${VM_USER:?Set TELETRON_PREVIEW_VM_USER}"
@@ -142,7 +144,7 @@ jobs:
               comment.user?.login === 'github-actions[bot]' && comment.body?.startsWith(marker)
             )
             const { data: current } = await github.rest.pulls.get({ ...context.repo, pull_number: issue.issue_number })
-            if (current.state !== (closed ? 'closed' : 'open') || current.base.ref !== 'main' ||
+            if (current.state !== (closed ? 'closed' : 'open') || (!closed && current.base.ref !== 'main') ||
                 current.head.sha !== process.env.REVISION || current.head.repo?.full_name !== process.env.GITHUB_REPOSITORY) return
             const content = closed
               ? 'Teletron preview removed.'
