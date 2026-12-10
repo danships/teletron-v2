@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 const workflow = readFileSync(
-  new URL('../../.github/workflows/teletron-preview.yaml', import.meta.url),
+  new URL('../.github/workflows/teletron-preview.yaml', import.meta.url),
   'utf8'
 ).replaceAll('\r\n', '\n');
 const repository = 'owner/teletron';
