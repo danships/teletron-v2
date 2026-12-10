@@ -89,8 +89,15 @@ The smoke check starts a single container, runs its
 seeded SQLite tables, and checks the renderer over HTTP and SSE. It replaces
 the container and confirms the new display identity and fresh database.
 
-Once `main` has the workflow and the host owner has confirmed SSH, open a
-disposable same-repository PR and verify the HTTPS page and advancing clock.
+Before the live test, the repository owner must verify that an applicable
+GitHub Actions event policy explicitly permits `pull_request_target` for the
+Teletron preview workflow. The `main` branch rule only controls which workflow
+refs can use the `teletron-preview` environment. GitHub checks event permission
+separately. See [GitHub's default event policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target).
+
+Once the event policy is verified, `main` has the workflow, and the host owner
+has confirmed SSH, open a disposable same-repository PR and verify the HTTPS
+page and advancing clock.
 Record the revision header and display address from the SSE state. Push
 another commit and verify the same URL with the new revision header and a
 fresh display address. Retarget the PR to another base branch, then close it
