@@ -8,7 +8,7 @@ import { startNode } from '../../apps/node/dist/hub-connection.js';
 
 const directory = await mkdtemp(join(tmpdir(), 'teletron-preview-'));
 const socket = join(directory, 'control.sock');
-const hub = spawn(process.execPath, ['apps/hub/dist/index.js'], {
+const hub = spawn(process.execPath, ['apps/hub/dist/index.js', '--preview-sqlite'], {
   env: { ...process.env, HUB_PORT: '8080', HUB_CONTROL_SOCKET: socket },
   stdio: 'inherit',
 });
@@ -72,6 +72,7 @@ async function seedDisplay() {
       NODE_NAME: node.name,
       NODE_TOKEN: node.token,
       NODE_INSTANCE: instance,
+      NODE_RENDERER_PORT: '8081',
       NODE_STATE_DIR: directory,
     },
     { rendererHost: '0.0.0.0' }

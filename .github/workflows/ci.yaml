@@ -15,11 +15,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Check preview scripts
-        run: |
-          bash -n scripts/preview/host.sh
-          bash -n scripts/preview/smoke.sh
+        run: bash -n scripts/preview/smoke.sh
       - name: Build and verify preview
         run: |
           docker build -f Dockerfile.preview -t teletron-preview:smoke .

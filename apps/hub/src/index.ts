@@ -6,13 +6,14 @@ import { parseControlSocket } from './config/control.js';
 import { startControlServer } from './control/control-server.js';
 
 async function main() {
+  const previewSqlite = process.argv.includes('--preview-sqlite');
   const port = parseHubPort(process.env['HUB_PORT']);
   const path = await parseControlSocket(process.env['HUB_CONTROL_SOCKET']);
-  const database = await createDatabase(process.env['DATABASE_URL']);
+  const database = await createDatabase(process.env['DATABASE_URL'], previewSqlite);
   const sessions = createSessionServer(database.nodes, { scenes: database.scenes });
   try {
     const listening = once(sessions.http, 'listening');
-    sessions.http.listen(port);
+    sessions.http.listen(port, previewSqlite ? '127.0.0.1' : undefined);
     await listening;
     const control = await startControlServer(
       path,

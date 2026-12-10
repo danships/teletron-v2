@@ -3,6 +3,7 @@ packages:
   - packages/*
 
 allowBuilds:
+  better-sqlite3: true # Explicitly rebuilt in the preview image for SuperSave's SQLite driver.
   esbuild: true
 
 # Wait 3 days before a new package version can be installed (supply chain protection).

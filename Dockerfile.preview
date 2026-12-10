@@ -3,9 +3,24 @@ WORKDIR /app
 COPY . .
 RUN corepack enable && pnpm install --frozen-lockfile --ignore-scripts && pnpm build
 
+FROM node:24.22.2-slim AS production
+WORKDIR /app
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY apps/hub/package.json apps/hub/
+COPY apps/node/package.json apps/node/
+COPY packages/protocol/package.json packages/protocol/
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 make g++ >/dev/null
+RUN corepack enable && pnpm install --prod --frozen-lockfile --ignore-scripts \
+    && npm_config_build_from_source=true npm_config_nodedir=/usr/local pnpm rebuild better-sqlite3
+
 FROM node:24.22.2-slim
 WORKDIR /app
-COPY --from=build /app /app
+COPY --from=production /app /app
+COPY --from=build /app/apps/hub/dist apps/hub/dist/
+COPY --from=build /app/apps/node/dist apps/node/dist/
+COPY --from=build /app/packages/protocol/dist packages/protocol/dist/
+COPY scripts/preview/*.mjs scripts/preview/
 USER node
 EXPOSE 8081
+HEALTHCHECK --interval=5s --timeout=6s --retries=5 CMD ["node", "scripts/preview/check.mjs"]
 CMD ["node", "scripts/preview/start.mjs"]

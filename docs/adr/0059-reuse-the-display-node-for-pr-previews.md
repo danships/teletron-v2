@@ -2,12 +2,15 @@
 
 Status: Proposed
 
-Use the existing hub, MySQL, local control socket, and browser renderer for each
-preview. Pair one synthetic display and assign a clock scene through the
-existing control API. The browser uses the renderer's existing SSE endpoint.
-This exercises the product path without maintaining a separate demo server.
+Use the existing hub, SuperSave repositories, local control socket and browser
+renderer. PR previews use SuperSave's SQLite driver via `better-sqlite3`.
+The hub synchronizes the schema before opening the control socket. Startup pairs
+a synthetic display and assigns a clock scene through the control API. The
+browser receives the scene through the renderer's SSE endpoint. ADR-004 still
+governs the regular hub.
 
-Reuse Thoth's Docker build, per-PR alias and forced SSH command pattern. Transfer
-the image through SSH so the host needs no registry credential. Separate the
-build and deployment runners, and keep the deployment workflow on the base
-branch. Use Caddy for HTTPS and Docker Compose for isolated, disposable state.
+Reuse the existing shared Docker daemon, Caddy, Traefik, `preview-net` and
+owner-managed host scripts. Run one disposable application container per PR
+with its SQLite database and display cache in its writable layer. Separate the
+image build from the credentialed job. Stream the image to the host's forced
+SSH command and keep orchestration on `main`.

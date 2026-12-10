@@ -1,4 +1,0 @@
-@teletron_previews expression `{http.request.host}.matches('^teletron-pr-[1-9][0-9]*[.]preview[.]dbgdan[.]com$')`
-handle @teletron_previews {
-	reverse_proxy 127.0.0.1:8765
-}
