@@ -11,7 +11,8 @@ COPY apps/node/package.json apps/node/
 COPY packages/protocol/package.json packages/protocol/
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 make g++ >/dev/null
 RUN corepack enable && pnpm install --prod --frozen-lockfile --ignore-scripts \
-    && npm_config_build_from_source=true npm_config_nodedir=/usr/local pnpm rebuild better-sqlite3
+    && npm_config_build_from_source=true npm_config_nodedir=/usr/local pnpm --filter @teletron/hub rebuild better-sqlite3 \
+    && node -e 'const Database = require("./apps/hub/node_modules/better-sqlite3"); new Database(":memory:").close()'
 
 FROM node:24.22.2-slim
 WORKDIR /app
