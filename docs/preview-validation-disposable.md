@@ -1,3 +1,3 @@
 # Disposable preview validation
 
-Initial deployment marker.
+Replacement deployment marker.
