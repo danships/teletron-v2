@@ -101,6 +101,7 @@ it('delivers weather to a ready display and retains its cached value after a ref
     expect(scene.modules.map((module) => [module.id, module.mode, module.source])).toEqual([
       ['clock', 'local', undefined],
       ['weather', 'data', 'weather.home'],
+      ['followers', 'data', 'youtube.followers'],
     ]);
     await f.scenes.apply('wall', f.node.node_id, 'hdmi', scene);
     expect(fetchWeather).not.toHaveBeenCalled();
