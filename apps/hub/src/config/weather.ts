@@ -1,11 +1,12 @@
 import type { Scene } from '@teletron/protocol';
 import { z } from 'zod';
 
-const coordinate = z
+export const coordinate = z
   .string()
   .trim()
   .regex(/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i)
   .transform(Number);
+export type Coordinate = z.infer<typeof coordinate>;
 
 export const weatherCoordinatesSchema = z.strictObject({
   latitude: coordinate.pipe(z.number().min(-90).max(90)),
