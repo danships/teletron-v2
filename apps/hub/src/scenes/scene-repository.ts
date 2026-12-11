@@ -12,10 +12,23 @@ export class SceneRepository {
   private publish: (nodeId: string, address: string, body: DisplaySceneSetBody) => boolean = () => false;
   private recover: (nodeId: string, address: string) => void = () => undefined;
   private canReceive: (nodeId: string, address: string, bytes: number) => boolean = () => true;
+  private validateScene: (scene: Scene) => void = () => {};
   constructor(
     private readonly nodes: NodeRepository,
     private readonly scenes: Repository<SceneRecord>
   ) {}
+
+  async configureValidation(validate: (scene: Scene) => void) {
+    await this.nodes.run(async () => {
+      for (const node of await this.nodes.read()) {
+        for (const assignment of node.assignments ?? []) {
+          const assigned = await this.assigned(node, `${node.name}/${assignment.instance}`);
+          if (assigned) validate(assigned.scene);
+        }
+      }
+      this.validateScene = validate;
+    });
+  }
 
   onAssignment(
     publish: typeof this.publish,
@@ -64,6 +77,7 @@ export class SceneRepository {
   private async applyValidated(name: string, nodeId: string, instance: string, spec: Scene) {
     const nodes = await this.nodes.read();
     const node = this.findDisplay(nodes, nodeId, instance);
+    this.validateScene(spec);
     const rows = await this.scenes.getAll();
     const previous = rows.map((row) => sceneRecordSchema.parse(row)).find((row) => row.name === name);
     const current = node.assignments?.find((assignment) => assignment.instance === instance);

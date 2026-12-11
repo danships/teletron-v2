@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { commandSchema } from './control/control-messages.js';
 import { sendControlCommand } from './control/control-client.js';
 import { parseControlSocket } from './config/control.js';
+import { weatherConfigurationMessage } from './config/weather.js';
 class InputError extends Error {}
 
 async function main() {
@@ -20,7 +21,10 @@ async function main() {
   const parsed = commandSchema.safeParse({ type: 'scene.apply', name, nodeId, instance, scene });
   if (!parsed.success) throw new InputError('Invalid scene or command');
   const result = await sendControlCommand(await parseControlSocket(process.env['HUB_CONTROL_SOCKET']), parsed.data);
-  if (!result.ok) throw new InputError(result.error === 'Display unavailable' ? result.error : 'Scene command failed');
+  if (!result.ok) {
+    const safeErrors = ['Display unavailable', weatherConfigurationMessage];
+    throw new InputError(safeErrors.includes(result.error) ? result.error : 'Scene command failed');
+  }
   console.log(JSON.stringify(result));
 }
 await main().catch((error: unknown) => {
