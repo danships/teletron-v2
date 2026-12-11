@@ -1,6 +1,7 @@
 import { chmod, lstat, unlink } from 'node:fs/promises';
 import { createConnection, createServer, type Socket } from 'node:net';
 import { parseControlSocket } from '../config/control.js';
+import { WeatherConfigurationError } from '../config/weather.js';
 import { executeCommand } from '../nodes/node-commands.js';
 import type { NodeRepository } from '../nodes/node-repository.js';
 import { commandSchema, MAX_BYTES } from './control-messages.js';
@@ -62,6 +63,7 @@ function handle(
         } else response = await executeCommand(command, nodes, closeSession);
       } catch (error) {
         if (error instanceof DisplayUnavailable) response = { ok: false, error: 'Display unavailable' };
+        if (error instanceof WeatherConfigurationError) response = { ok: false, error: error.message };
       }
       socket.end(`${JSON.stringify(response)}\n`);
     })();

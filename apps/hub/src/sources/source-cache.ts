@@ -8,7 +8,7 @@ export type SourceState = {
   retrievedAt: number;
   completedAt: number;
   success: boolean;
-  run?: { id: symbol; abort: AbortController; timeout: ReturnType<typeof setTimeout> };
+  run?: { id: symbol; abort: AbortController; timeout: ReturnType<typeof setTimeout>; startedAt: number };
   timer?: ReturnType<typeof setTimeout>;
 };
 export function sourceCache(definitions: SourceDefinition[]) {

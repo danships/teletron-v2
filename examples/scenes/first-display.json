@@ -1,0 +1,48 @@
+{
+  "target": "web",
+  "theme": "dark",
+  "grid": { "rows": 1, "columns": 2, "gap": "small", "padding": "medium" },
+  "modules": [
+    {
+      "id": "clock",
+      "mode": "local",
+      "placement": { "row": 1, "column": 1, "rowSpan": 1, "columnSpan": 1 },
+      "component": {
+        "type": "text",
+        "value": { "type": "clock", "format": "HH:mm" },
+        "size": "hero",
+        "weight": "bold",
+        "tone": "default"
+      }
+    },
+    {
+      "id": "weather",
+      "mode": "data",
+      "source": "weather.home",
+      "placement": { "row": 1, "column": 2, "rowSpan": 1, "columnSpan": 1 },
+      "component": {
+        "type": "stack",
+        "direction": "row",
+        "alignment": "center",
+        "gap": "small",
+        "children": [
+          { "type": "icon", "value": { "type": "data", "path": "icon" } },
+          {
+            "type": "big-number",
+            "value": { "type": "data", "path": "temperature.current" },
+            "size": "large",
+            "weight": "regular",
+            "tone": "accent"
+          },
+          {
+            "type": "text",
+            "value": { "type": "literal", "value": "°C" },
+            "size": "medium",
+            "weight": "regular",
+            "tone": "muted"
+          }
+        ]
+      }
+    }
+  ]
+}

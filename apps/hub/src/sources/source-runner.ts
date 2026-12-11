@@ -75,7 +75,7 @@ export class SourceRunner {
       abort.abort();
       this.finish(state, id);
     }, 10_000);
-    state.run = { id, abort, timeout };
+    state.run = { id, abort, timeout, startedAt: performance.now() };
     const fetch = async () => state.definition.fetch(abort.signal);
     void fetch().then(
       (value) => this.finish(state, id, value),
@@ -85,6 +85,7 @@ export class SourceRunner {
   private finish(state: SourceState, id: symbol, result?: SourceValue) {
     if (state.run?.id !== id) return;
     clearTimeout(state.run.timeout);
+    const durationMs = Math.round(performance.now() - state.run.startedAt);
     delete state.run;
     state.completedAt = Date.now();
     const parsed = sourceValueSchema.safeParse(result);
@@ -92,9 +93,15 @@ export class SourceRunner {
       state.success = true;
       state.retrievedAt = Date.now();
       this.update(state, parsed.data);
-      this.log({ event: 'source.refresh', sourceId: state.definition.id, outcome: 'success' });
+      this.log({ event: 'source.refresh', sourceId: state.definition.id, outcome: 'success', durationMs });
     } else {
-      this.log({ event: 'source.refresh', sourceId: state.definition.id, outcome: 'failure', category: 'unavailable' });
+      this.log({
+        event: 'source.refresh',
+        sourceId: state.definition.id,
+        outcome: 'failure',
+        category: 'unavailable',
+        durationMs,
+      });
       if (!state.success) this.update(state, sourceValueSchema.parse(state.definition.unavailable));
     }
     if (this.count(state.definition.id)) this.schedule(state, state.definition.intervalMs);
