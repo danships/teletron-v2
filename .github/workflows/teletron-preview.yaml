@@ -1,0 +1,157 @@
+name: Teletron PR preview
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, closed]
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PR: ${{ github.event.pull_request.number }}
+  REVISION: ${{ github.event.pull_request.head.sha }}
+  IMAGE: teletron-preview:pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  PREVIEW_URL: https://teletron-pr-${{ github.event.pull_request.number }}.preview.dbgdan.com
+
+jobs:
+  build:
+    if: >-
+      github.ref == 'refs/heads/main' && github.event.action != 'closed' &&
+      github.base_ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Build and verify PR image
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          docker build -f Dockerfile.preview -t "$IMAGE" .
+          bash scripts/preview/smoke.sh "$IMAGE"
+          docker image save "$IMAGE" | gzip > preview-image.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-image
+          path: preview-image.tar.gz
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    # pull_request_target runs from the default branch, even for a retargeted PR.
+    if: >-
+      always() && !cancelled() &&
+      github.ref == 'refs/heads/main' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) &&
+      (github.event.action == 'closed' || (github.base_ref == 'main' && needs.build.result == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    concurrency:
+      group: teletron-preview-${{ github.event.pull_request.number }}
+      queue: max
+    permissions:
+      contents: read
+      pull-requests: write
+    environment:
+      name: teletron-preview
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event.action != 'closed'
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/preview/check.mjs
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@v4
+        if: github.event.action != 'closed'
+        with:
+          name: preview-image
+          path: ${{ runner.temp }}/teletron-preview
+
+      - name: Apply preview lifecycle
+        id: lifecycle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event.action }}
+          VM_HOST: ${{ vars.TELETRON_PREVIEW_VM_HOST }}
+          VM_USER: ${{ vars.TELETRON_PREVIEW_VM_USER }}
+          VM_KNOWN_HOSTS: ${{ vars.TELETRON_PREVIEW_VM_KNOWN_HOSTS }}
+          VM_KEY: ${{ secrets.TELETRON_PREVIEW_VM_SSH_KEY }}
+        run: |
+          [[ $PR =~ ^[1-9][0-9]*$ && $REVISION =~ ^[a-f0-9]{40}$ ]]
+          status=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
+          expected=open
+          if [[ $EVENT == closed ]]; then expected=closed; fi
+          jq -e --arg state "$expected" --arg sha "$REVISION" --arg repo "$GITHUB_REPOSITORY" \
+            '.state == $state and .head.sha == $sha and .head.repo.full_name == $repo and
+             ($state == "closed" or .base.ref == "main")' \
+            <<< "$status" >/dev/null || exit 0
+
+          : "${VM_HOST:?Set TELETRON_PREVIEW_VM_HOST}" "${VM_USER:?Set TELETRON_PREVIEW_VM_USER}"
+          : "${VM_KEY:?Set TELETRON_PREVIEW_VM_SSH_KEY}" "${VM_KNOWN_HOSTS:?Set TELETRON_PREVIEW_VM_KNOWN_HOSTS}"
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf -- "$dir"' EXIT
+          printf '%s\n' "$VM_KEY" > "$dir/key"
+          printf '%s\n' "$VM_KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh=(ssh -T -F /dev/null -i "$dir/key" -o BatchMode=yes -o IdentitiesOnly=yes
+               -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null
+               -o ConnectTimeout=20 -o ServerAliveInterval=20 -o ServerAliveCountMax=3
+               -l "$VM_USER" -- "$VM_HOST")
+          if [[ $EVENT == closed ]]; then
+            "${ssh[@]}" "teardown $PR"
+          else
+            gzip -dc "$RUNNER_TEMP/teletron-preview/preview-image.tar.gz" | "${ssh[@]}" "deploy $PR $REVISION"
+          fi
+
+          for attempt in {1..12}; do
+            if [[ $EVENT == closed ]]; then
+              code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "$PREVIEW_URL") || code=
+              if [[ $code == 404 ]]; then break; fi
+            elif node scripts/preview/check.mjs "$PREVIEW_URL" "$REVISION"; then
+              break
+            fi
+            if [[ $attempt == 12 ]]; then
+              echo "Public preview verification failed" >&2
+              exit 1
+            fi
+            sleep 2
+          done
+          echo 'verified=true' >> "$GITHUB_OUTPUT"
+
+      - name: Update preview link
+        if: steps.lifecycle.outputs.verified == 'true'
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const issue = { ...context.repo, issue_number: Number(process.env.PR) }
+            const closed = context.payload.action === 'closed'
+            const marker = '<!-- teletron-pr-preview -->'
+            const comments = await github.paginate(github.rest.issues.listComments, issue)
+            const existing = comments.find(comment =>
+              comment.user?.login === 'github-actions[bot]' && comment.body?.startsWith(marker)
+            )
+            const { data: current } = await github.rest.pulls.get({ ...context.repo, pull_number: issue.issue_number })
+            if (current.state !== (closed ? 'closed' : 'open') || (!closed && current.base.ref !== 'main') ||
+                current.head.sha !== process.env.REVISION || current.head.repo?.full_name !== process.env.GITHUB_REPOSITORY) return
+            const content = closed
+              ? 'Teletron preview removed.'
+              : `[Open Teletron preview](${process.env.PREVIEW_URL}) for commit \`${process.env.REVISION}\`.`
+            const body = `${marker}\n${content}`
+            if (existing) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body })
+            } else if (!closed) {
+              await github.rest.issues.createComment({ ...issue, body })
+            }

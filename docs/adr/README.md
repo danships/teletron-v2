@@ -72,6 +72,7 @@ This folder holds the architecture decisions for Teletron. The source for ADR-00
 | [ADR-056](0056-slice-1-reuses-small-libraries-and-native-node-apis.md)          | Slice 1 reuses small libraries and native Node APIs                             | Proposed                     |
 | [ADR-057](0057-supersave-beta-and-persistence-compatibility.md)                 | Fit Slice 1 persistence to SuperSave documents                                  | Proposed                     |
 | [ADR-058](0058-persist-display-receive-limits.md)                               | Persist display receive limits                                                  | Proposed                     |
+| [ADR-059](0059-reuse-the-display-node-for-pr-previews.md)                       | Reuse the display node for PR previews                                          | Proposed                     |
 
 ## Deferred
 

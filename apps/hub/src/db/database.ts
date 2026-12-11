@@ -7,8 +7,8 @@ import { sceneEntity } from './schema/scene.js';
 import { SceneRepository } from '../scenes/scene-repository.js';
 import type { SceneRecord } from '../scenes/scene-record.js';
 
-export async function createDatabase(value: string | undefined) {
-  const url = parseDatabaseUrl(value);
+export async function createDatabase(value: string | undefined, previewSqlite = false) {
+  const url = parseDatabaseUrl(value, previewSqlite);
   let database: SuperSave;
   try {
     database = await SuperSave.create(url);

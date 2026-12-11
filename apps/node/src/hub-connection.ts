@@ -33,23 +33,24 @@ type Options = {
   status?: (status: NodeStatus) => void;
   random?: () => number;
   renderer?: boolean;
+  rendererHost?: string;
 };
 
 export async function startNode(environment: NodeJS.ProcessEnv, options: Options = {}) {
   const config = parseConfig(environment);
   const address = buildCapabilityAddress(config.NODE_NAME, config.NODE_INSTANCE);
-  const manifest = displayManifest(config.NODE_INSTANCE);
   const cache = cacheStore(config.NODE_STATE_DIR, config.NODE_ID);
   const label = `Teletron node ${config.NODE_NAME} at ${config.HUB_URL.origin}`;
   const status = options.status ?? ((value: NodeStatus) => console.log(`${label}: ${value}`));
   const policy = new ReconnectPolicy(options.random ?? Math.random, () => performance.now());
   const socket = options.socket ?? ((url) => new WebSocket(url));
-  const url = new URL('/ws', config.HUB_URL).href;
   const loaded = await cache.load(address).catch(() => status('cache-unavailable'));
   const render = createRenderState();
   if (loaded) render.update(loaded);
   const renderer =
-    options.renderer === false ? undefined : await startRendererServer(config.NODE_RENDERER_PORT, render);
+    options.renderer === false
+      ? undefined
+      : await startRendererServer(config.NODE_RENDERER_PORT, render, options.rendererHost);
   const display = { address, cache, state: loaded ?? undefined };
   let retry: ReturnType<typeof setTimeout> | undefined;
   let currentSocket: Socket | undefined;
@@ -65,10 +66,10 @@ export async function startNode(environment: NodeJS.ProcessEnv, options: Options
       token: config.NODE_TOKEN,
       agentVersion: '0.1.0',
       protocol: PROTOCOL_VERSION,
-      manifest,
+      manifest: displayManifest(config.NODE_INSTANCE),
       resume: resumeState(display.state),
     };
-    currentSocket = socket(url);
+    currentSocket = socket(new URL('/ws', config.HUB_URL).href);
     new HubSession(currentSocket, hello, display, {
       ready: () => {
         policy.ready();
