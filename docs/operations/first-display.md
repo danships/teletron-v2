@@ -72,15 +72,20 @@ Set the Pi variables in its repository-root `.env`:
 | `NODE_STATE_DIR`                     | Absolute writable path on persistent disk     |
 | `NODE_RENDERER_PORT`                 | Optional, defaults to `8081`                  |
 
-Start the node from the repository root as the Pi display user. Use the same
-user and state directory when configuring startup on login or boot.
+In one terminal, start the node from the repository root as the Pi display
+user. Use the same user and state directory when configuring startup on login
+or boot.
 
 ```sh
 pnpm --filter @teletron/node start
-chromium --kiosk http://127.0.0.1:8081/
 ```
 
-Run Chromium in the Pi's graphical session after the renderer starts.
+Leave the node running. Once the renderer starts, open a separate terminal
+in the Pi's graphical session and start Chromium.
+
+```sh
+chromium --kiosk http://127.0.0.1:8081/
+```
 
 ## Check the wall
 

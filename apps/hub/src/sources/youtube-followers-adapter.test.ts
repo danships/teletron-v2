@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { sceneSchema } from '@teletron/protocol';
 import { expect, it, vi } from 'vitest';
-import { youtubeConfiguration } from '../config/youtube.js';
+import { youtubeConfiguration, youtubeCredentialsSchema } from '../config/youtube.js';
 import { fixture } from '../sessions/session.fixture.js';
 import { youtubeFollowersSource } from './youtube-followers-adapter.js';
 
@@ -93,6 +93,10 @@ it.each([
   } finally {
     await f.close();
   }
+});
+
+it('AT-Y05: the credential schema rejects extra fields', () => {
+  expect(youtubeCredentialsSchema.safeParse({ ...credentials, unexpected: true }).success).toBe(false);
 });
 
 it.each([

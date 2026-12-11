@@ -57,9 +57,10 @@ async function openKiosk(port: number) {
   };
 }
 
-async function stack() {
+async function stack(cleanup: AsyncDisposableStack) {
   const base = parseTestDatabaseUrl(process.env['DATABASE_URL']);
   const directory = await mkdtemp(path.join(tmpdir(), 'teletron-wall-'));
+  cleanup.defer(() => rm(directory, { recursive: true, force: true }));
   const key = randomUUID();
   let count = '123000';
   const provider = createServer((request, response) => {
@@ -72,18 +73,23 @@ async function stack() {
     if (url.searchParams.get('key') !== key) return response.writeHead(403).end();
     response.end(JSON.stringify({ items: [{ statistics: { subscriberCount: count, hiddenSubscriberCount: false } }] }));
   });
+  cleanup.adopt(provider, close);
   const providerPort = await listen(provider);
   const fetchProvider: typeof fetch = (input, options) => {
     const url = new URL(String(input));
     return fetch(`http://127.0.0.1:${providerPort}${url.pathname}${url.search}`, options);
   };
-  const admin = await createConnection(base);
+  const admin = cleanup.adopt(await createConnection(base), (connection) => connection.end());
   const schema = `teletron_test_${randomUUID().replaceAll('-', '')}`;
   const url = new URL(base);
   url.pathname = `/${schema}`;
+  cleanup.defer(async () => {
+    await admin.query('DROP DATABASE IF EXISTS ??', [schema]);
+  });
   await admin.query('CREATE DATABASE ??', [schema]);
   const logs: unknown[] = [];
-  let stopHub: () => void | Promise<void> = noop;
+  let runningHub = new AsyncDisposableStack();
+  cleanup.defer(() => runningHub.disposeAsync());
   let hubPort = 0;
   return {
     directory,
@@ -92,7 +98,8 @@ async function stack() {
     updateCount: () => (count = '124000'),
     hubPort: () => hubPort,
     async startHub() {
-      const database = await createDatabase(url.href);
+      await using startup = new AsyncDisposableStack();
+      const database = startup.adopt(await createDatabase(url.href), (database) => database.close());
       const sources = await configureSources(
         database.scenes,
         {
@@ -108,29 +115,16 @@ async function stack() {
         sources,
         log: (entry) => logs.push(entry),
       });
+      startup.defer(() => hub.close());
       hubPort = await listen(hub.http, hubPort);
-      stopHub = async () => {
-        await hub.close();
-        await database.close();
-      };
+      runningHub = startup.move();
       return database;
     },
-    async stopHub() {
-      await stopHub();
-      stopHub = noop;
-    },
-    async close() {
-      await stopHub();
-      await close(provider);
-      await admin.query('DROP DATABASE ??', [schema]);
-      await admin.end();
-      await rm(directory, { recursive: true, force: true });
-    },
+    stopHub: () => runningHub.disposeAsync(),
   };
 }
 
 const cache = (directory: string) => readFile(path.join(directory, 'display-cache.json'), 'utf8');
-const hasValues = (state: RenderState) => state.display?.data?.length === 2;
 
 async function pairDisplay(database: Awaited<ReturnType<typeof createDatabase>>, name: string) {
   const paired = await executeCommand(
@@ -143,7 +137,8 @@ async function pairDisplay(database: Awaited<ReturnType<typeof createDatabase>>,
 }
 
 it('AT-E01–E04, AT-Y04: the three-module wall survives hub and node restarts', async () => {
-  const f = await stack();
+  await using cleanup = new AsyncDisposableStack();
+  const f = await stack(cleanup);
   const database = await f.startHub();
   const paired = await pairDisplay(database, 'wall-pi');
   const example = new URL('../examples/scenes/first-display.json', import.meta.url);
@@ -180,7 +175,7 @@ it('AT-E01–E04, AT-Y04: the three-module wall survives hub and node restarts',
   try {
     stopNode = await start();
     kiosk = await openKiosk(rendererPort);
-    const live = await kiosk.until((state) => !state.offline && hasValues(state));
+    const live = await kiosk.until((state) => !state.offline && state.display?.data?.length === 2);
     expect(kiosk.text('.column-1')).toBe('12:00');
     expect(kiosk.text('.column-2')).toContain('12.5');
     expect(kiosk.text('.column-3 .text')).toBe('YouTube subscribers (rounded)');
@@ -201,7 +196,7 @@ it('AT-E01–E04, AT-Y04: the three-module wall survives hub and node restarts',
     stopNode();
     stopNode = await start();
     kiosk = await openKiosk(rendererPort);
-    const offline = await kiosk.until((state) => state.offline && hasValues(state));
+    const offline = await kiosk.until((state) => state.offline && Boolean(state.display));
     expect(kiosk.text('.offline')).toBe('Offline');
     expect(offline.display).toEqual(live.display);
     expect(await cache(f.directory)).toBe(stored);
@@ -267,7 +262,6 @@ it('AT-E01–E04, AT-Y04: the three-module wall survives hub and node restarts',
     await kiosk?.close();
     stopNode?.();
     stopWarm?.();
-    await f.close();
     log.mockRestore();
     vi.useRealTimers();
   }
