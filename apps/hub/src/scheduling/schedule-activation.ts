@@ -7,6 +7,7 @@ import { schedulePins, type ScheduleSceneReference } from './schedule-config.js'
 
 type Selector = ReturnType<typeof createPlaylistSelector>;
 type Cursor = ReturnType<Selector>;
+const maxTimerDelay = 2_147_483_647;
 const clock = () => ({ wallTimeMs: Date.now(), elapsedMs: performance.now() });
 const scheduleFor = (node: NodeRecord, instance: string) => node.schedules?.find((item) => item.instance === instance);
 const assignmentFor = (node: NodeRecord, instance: string) =>
@@ -142,7 +143,7 @@ export class ScheduleActivation {
           })
           .catch(() => session.close(1012));
       },
-      Math.max(1, delay)
+      Math.min(maxTimerDelay, Math.max(1, delay))
     );
     this.timers.set(address, { session, timer });
   }
