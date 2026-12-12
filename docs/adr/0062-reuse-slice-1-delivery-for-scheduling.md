@@ -1,6 +1,6 @@
 # ADR-062: Reuse Slice 1 delivery for scheduling
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-12
 - Deciders: Dan
 - Source: [Spec 002](../specs/002-scheduling.md) and [ADR-040](0040-reuse-libraries-do-not-adopt-platforms.md)
@@ -22,7 +22,7 @@ maintains subscriptions and resumes display state.
   dependency footprint and safe input/output handling. A bespoke grammar would
   make all those checks Teletron's responsibility.
 
-## Proposed decision
+## Decision
 
 Keep selection and activation in the hub. Reuse Zod, SuperSave, the single
 writer, immutable scene versions, the source runner and the existing display
@@ -33,5 +33,5 @@ reproducible bounded-evaluation test before incorporating the library.
 ## Consequences
 
 Static displays keep their current path. Scheduling shares delivery revisions
-and cache semantics. The only proposed wire addition supports the module-done
-duration. Approval of this ADR leaves the package choice open for evidence.
+and cache semantics. The planned wire addition supports the module-done
+duration. The expression package choice remains open pending evidence.

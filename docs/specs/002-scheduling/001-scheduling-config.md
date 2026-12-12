@@ -15,7 +15,7 @@ Define the hub-only scheduling config and weekday window matcher. This PR adds v
 
 1. [ ] Write the schema and calendar fixtures in `apps/hub/src/scheduling/` first. Use UTC instants with an explicit IANA zone, including both DST changes, and set the host zone differently in a fixture.
 2. [ ] Add a strict Zod config schema with inferred types. A config targets one capability address and contains the time zone, required fallback scene/version reference, named playlists and named weekday windows. Require unique names and valid playlist references.
-3. [ ] Define the fixed duration variant first. Validate positive safe-integer milliseconds and ordered minimum/maximum bounds. Use the approved input limits for file size, window count and playlist length.
+3. [ ] Define the fixed duration variant first. Validate positive safe-integer milliseconds and ordered minimum/maximum bounds. Cap the UTF-8 JSON file at 256 KiB (262,144 bytes) before decoding, each config at 64 windows and each playlist at 64 entries.
 4. [ ] Implement matching and next-boundary lookup in `schedule-calendar.ts`. Use half-open local intervals with `24:00` allowed only at the end. Reject overlapping and unsplit overnight windows.
 
 ## Acceptance Tests Covered

@@ -1,6 +1,7 @@
 # Spec 002: Scheduling
 
-- Status: Proposed
+- Status: Approved
+- Approval: Dan approved the revised plan, recorded in Orca Code Review item 42.
 - Roadmap slice: [2](../roadmap.md#2-scheduling)
 - Related ADRs: [ADR-026](../adr/0026-one-expression-language.md),
   [ADR-027](../adr/0027-playlist-entries-with-conditions-and-dynamic-durations-fallb.md),
@@ -16,8 +17,7 @@ last cached scene through a hub outage.
 ## Plan
 
 The [roadmap](../roadmap.md#2-scheduling), [architecture sections 7–8](../architecture.md#7-modules-and-rendering)
-and accepted ADRs above define the slice. The implementation choices below are
-proposed for Dan's approval. The baseline is the merge of [PR #20](https://github.com/danships/teletron-v2/pull/20)
+and accepted ADRs above define the slice. The baseline is the merge of [PR #20](https://github.com/danships/teletron-v2/pull/20)
 at `e77d3c3c3dcf5c9901cd10e25d2b94e3e5911c0e` and the twelve
 [Spec 001 PR plans](001-hub-and-first-display/README.md).
 
@@ -33,7 +33,7 @@ at `e77d3c3c3dcf5c9901cd10e25d2b94e3e5911c0e` and the twelve
   fetches for visible scenes on ready displays. The Pi renders over loopback
   SSE, keeps an on-disk cache and runs its clock while offline.
 
-### Proposed design
+### Design
 
 - **Files and packages touched** — hub scheduling, scene repository, local
   control, sessions, sources and SuperSave schemas. Shared protocol and Pi
@@ -44,6 +44,10 @@ at `e77d3c3c3dcf5c9901cd10e25d2b94e3e5911c0e` and the twelve
   fallback scene. Playlist entries pin immutable web scene versions. All
   duration modes have positive millisecond bounds. The hub records the
   effective assignment separately from scene content versions.
+- **Authoring limits** — one config file may contain up to 256 KiB (262,144
+  bytes) of UTF-8 JSON, including whitespace. A config may contain up to 64
+  windows, and each playlist may contain up to 64 entries. Dan confirmed
+  these limits on Orca Development item 44.
 - **Tables and documents** — extend the SuperSave `nodes` document with
   optional per-instance versioned scheduling configuration. Store the
   effective assignment and monotonic delivery revision in the existing
@@ -59,7 +63,7 @@ at `e77d3c3c3dcf5c9901cd10e25d2b94e3e5911c0e` and the twelve
   node and uses the timed maximum for a done entry. Test both upgrade orders.
   The first completion fixture would use existing web components and a
   local timer.
-- **Dependencies and reuse** — see [proposed ADR-062](../adr/0062-reuse-slice-1-delivery-for-scheduling.md).
+- **Dependencies and reuse** — see [ADR-062](../adr/0062-reuse-slice-1-delivery-for-scheduling.md).
   Prefer native time/zone APIs, existing Zod/SuperSave, and one small expression
   library after verification. Package selection stays open.
 
@@ -149,8 +153,6 @@ checks and `pnpm check`.
 
 | Owner               | Decision or evidence                                                                                                                                            | Needed before        |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
-| Dan                 | Confirm time-zone ownership, window overlap and overnight policy, and restart/fallback cursor and retry behavior.                                               | S2-PR1 and S2-PR4    |
-| Dan                 | Confirm pinned scene versions, the temporary activation/disable workflow and the schedule authoring limits.                                                     | S2-PR2 and S2-PR3    |
 | Dan and Development | Approve the expression engine, exposed cache fields, staleness and output policy after bounded-evaluation and supply-chain evidence.                            | S2-PR6               |
 | Dan and Development | Confirm the first user-visible done-module behavior and the trusted local renderer-to-node path. Verify negotiation against a released 1.0 node.                | S2-PR7 and S2-PR8    |
 | Development and Dan | Verify the physical Pi/Caddy wall with non-production YouTube settings. PR #20 records fixture and TLS smoke evidence and leaves physical wall acceptance open. | S2-PR9 wall sign-off |
