@@ -44,7 +44,7 @@ beforeAll(async () => {
     async (id) => {
       closed.push(id);
     },
-    database.scenes
+    { scenes: database.scenes }
   );
 });
 afterAll(async () => {

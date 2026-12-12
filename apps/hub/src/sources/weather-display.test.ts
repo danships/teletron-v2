@@ -65,7 +65,7 @@ it.skipIf(process.platform === 'win32')('assigns the first-display example via t
   const cli = fileURLToPath(new URL('../../dist/scene-cli.js', import.meta.url));
   const run = promisify(execFile);
   try {
-    const control = await startControlServer(socket, f.nodes, async () => {}, f.scenes);
+    const control = await startControlServer(socket, f.nodes, async () => {}, { scenes: f.scenes });
     try {
       const apply = () =>
         run(process.execPath, [cli, 'wall', f.node.node_id, 'hdmi', example], {

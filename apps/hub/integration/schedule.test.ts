@@ -20,6 +20,8 @@ import type { NodeRecord } from '../src/nodes/node-record.js';
 import type { SceneRecord } from '../src/scenes/scene-record.js';
 import { scene } from '../src/scenes/scene.fixture.js';
 import { scheduleFixture } from '../src/scheduling/schedule-fixtures.js';
+import { ScheduleActivation } from '../src/scheduling/schedule-activation.js';
+import { SessionRegistry } from '../src/sessions/session-registry.js';
 import { parseTestDatabaseUrl } from './test-database-url.js';
 
 const base = parseTestDatabaseUrl(process.env['DATABASE_URL']);
@@ -36,7 +38,8 @@ let directory: string;
 let socket: string;
 
 async function openControl() {
-  server = await startControlServer(socket, database.nodes, async () => {}, database.scenes);
+  const schedules = new ScheduleActivation(database.nodes, database.scenes, new SessionRegistry(() => {}));
+  server = await startControlServer(socket, database.nodes, async () => {}, { scenes: database.scenes, schedules });
 }
 
 beforeAll(async () => {
@@ -87,6 +90,40 @@ function configFor(address: string, fallback: { sceneId: string; versionId: stri
 function command(config: unknown) {
   return { type: 'schedule.apply', json: JSON.stringify(config) };
 }
+
+it('AT-SCH07: enables and disables one saved display through the schedule CLI', async () => {
+  const node = await seedDisplay('activate');
+  const address = 'activate/hdmi';
+  const clock = await database.scenes.stage('activate-clock', node.node_id, 'hdmi', scene);
+  const config = await sendControlCommand(socket, command(configFor(address, clock)));
+  expect(config).toMatchObject({ ok: true, versionId: expect.any(String) });
+  const invoke = async (...arguments_: string[]) => {
+    const { stdout } = await run(process.execPath, ['apps/hub/dist/schedule-cli.js', ...arguments_], {
+      env: { ...process.env, HUB_CONTROL_SOCKET: socket },
+    });
+    return JSON.parse(stdout);
+  };
+  await expect(invoke('enable', address)).resolves.toEqual({ ok: true, address, revision: 1 });
+  await expect(database.scenes.apply('activate-clock', node.node_id, 'hdmi', scene)).rejects.toThrow('scheduled');
+  await server?.close();
+  await database.close();
+  database = await createDatabase(url);
+  await openControl();
+  await expect(invoke('enable', address)).resolves.toEqual({ ok: true, address, revision: 1 });
+  await expect(invoke('disable', address, clock.sceneId, clock.versionId)).resolves.toEqual({
+    ok: true,
+    address,
+    revision: 2,
+  });
+  const rows = await database.nodes.read();
+  const stored = rows.find(({ node_id }) => node_id === node.node_id)!;
+  expect(stored.schedules?.[0]?.active_version_id).toBeUndefined();
+  expect(stored.assignments?.[0]).toMatchObject({ scene_version_id: clock.versionId, revision: 2 });
+  await expect(database.scenes.apply('activate-clock', node.node_id, 'hdmi', scene)).resolves.toMatchObject({
+    revision: 2,
+    changed: false,
+  });
+});
 
 it('AT-SCH04: saves via the CLI, preserves static delivery and reads legacy and scheduled nodes after restart', async () => {
   const node = await seedDisplay('scheduled');

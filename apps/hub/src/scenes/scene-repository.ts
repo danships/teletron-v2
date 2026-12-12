@@ -5,9 +5,10 @@ import type { Repository } from 'supersave';
 import { retainVersions } from '../db/version-retention.js';
 import type { NodeRecord } from '../nodes/node-record.js';
 import type { NodeRepository } from '../nodes/node-repository.js';
-import { schedulePins, type ScheduleConfig } from '../scheduling/schedule-config.js';
+import { schedulePins, type ScheduleConfig, type ScheduleSceneReference } from '../scheduling/schedule-config.js';
 import { sceneRecordSchema, type SceneRecord } from './scene-record.js';
 export class DisplayUnavailable extends Error {}
+export class ScheduledDisplayConflict extends Error {}
 
 export class SceneRepository {
   private readonly pendingDelivery = new Set<string>();
@@ -58,6 +59,12 @@ export class SceneRepository {
     this.pendingDelivery.delete(address);
   }
 
+  async publishAssigned(node: NodeRecord, address: string) {
+    const body = await this.assigned(node, address).catch(() => undefined);
+    if (body) this.deliver(node.node_id, body);
+    else this.recover(node.node_id, address);
+  }
+
   async stage(name: string, nodeId: string, instance: string, input: unknown) {
     const spec = sceneSchema.parse(input);
     return this.nodes.run(async () => {
@@ -74,7 +81,10 @@ export class SceneRepository {
   async apply(name: string, nodeId: string, instance: string, input: unknown) {
     const spec = sceneSchema.parse(input);
     return this.nodes.run(async () => {
-      const { address, ...assignment } = await this.applyValidated(name, nodeId, instance, spec);
+      const target = await this.validateTarget(name, nodeId, instance, spec);
+      if (target.node.schedules?.some((item) => item.instance === instance && item.active_version_id))
+        throw new ScheduledDisplayConflict('Display is scheduled');
+      const { address, ...assignment } = await this.applyValidated(name, instance, spec, target);
       console.log(
         JSON.stringify({
           event: 'scene.apply',
@@ -90,8 +100,12 @@ export class SceneRepository {
     });
   }
 
-  private async applyValidated(name: string, nodeId: string, instance: string, spec: Scene) {
-    const { node, previous } = await this.validateTarget(name, nodeId, instance, spec);
+  private async applyValidated(
+    name: string,
+    instance: string,
+    spec: Scene,
+    { node, previous }: { node: NodeRecord; previous: SceneRecord | undefined }
+  ) {
     const current = node.assignments?.find((assignment) => assignment.instance === instance);
     const address = `${node.name}/${instance}`;
     const stored = this.matchingVersion(previous, current, spec);
@@ -139,19 +153,28 @@ export class SceneRepository {
 
   // The caller holds the node write queue while validating and saving the candidate.
   async validateScheduleTarget(config: ScheduleConfig) {
-    const [name, instance = ''] = config.address.split('/');
+    const target = await this.scheduleDisplay(config.address);
+    await this.validatePins(target.node, target.instance, schedulePins(config));
+    return target;
+  }
+
+  async scheduleDisplay(address: string) {
+    const [name, instance = ''] = address.split('/');
     const nodes = await this.nodes.read();
     const node = this.requireDisplay(
       nodes.find((row) => row.name === name),
       instance
     );
+    return { node, instance };
+  }
+
+  async validatePins(node: NodeRecord, instance: string, pins: ScheduleSceneReference[]) {
     const rows = await this.readScenes();
-    for (const { sceneId, versionId } of schedulePins(config)) {
+    for (const { sceneId, versionId } of pins) {
       const { spec } = this.resolveVersion(rows, sceneId, versionId);
       this.validateScene(spec);
       this.validateFrame(node, instance, spec);
     }
-    return { node, instance };
   }
 
   private deliver(nodeId: string, body: DisplaySceneSetBody) {

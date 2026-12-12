@@ -8,7 +8,7 @@ import {
   tokenIdSchema,
 } from '@teletron/protocol';
 import { z } from 'zod';
-import { maxScheduleBytes } from '../scheduling/schedule-config.js';
+import { maxScheduleBytes, scheduleSceneReferenceSchema } from '../scheduling/schedule-config.js';
 
 export const sceneCommand = z.strictObject({
   name: nodeNameSchema,
@@ -28,6 +28,8 @@ export const commandSchema = z.discriminatedUnion('type', [
   sceneCommand.extend({ type: z.literal('scene.apply') }),
   sceneCommand.extend({ type: z.literal('scene.stage') }),
   z.strictObject({ type: z.literal('schedule.apply'), json: z.string() }),
+  z.strictObject({ type: z.literal('schedule.enable'), address: capabilityAddressSchema }),
+  scheduleSceneReferenceSchema.extend({ type: z.literal('schedule.disable'), address: capabilityAddressSchema }),
 ]);
 export type Command = z.infer<typeof commandSchema>;
 export const responseSchema = z.union([
@@ -37,6 +39,7 @@ export const responseSchema = z.union([
   sceneReference,
   sceneReference.extend({ revision: z.number().int().positive() }),
   z.strictObject({ ok: z.literal(true), address: capabilityAddressSchema, versionId: z.uuid() }),
+  z.strictObject({ ok: z.literal(true), address: capabilityAddressSchema, revision: z.number().int().positive() }),
 ]);
 export type Response = z.infer<typeof responseSchema>;
 export const MAX_BYTES = 128 * 1024;

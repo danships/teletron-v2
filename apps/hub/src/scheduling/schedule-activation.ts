@@ -1,0 +1,173 @@
+import type { NodeRecord } from '../nodes/node-record.js';
+import type { NodeRepository } from '../nodes/node-repository.js';
+import type { SceneRepository } from '../scenes/scene-repository.js';
+import type { Session, SessionRegistry } from '../sessions/session-registry.js';
+import { createPlaylistSelector } from './playlist-selection.js';
+import { schedulePins, type ScheduleSceneReference } from './schedule-config.js';
+
+type Selector = ReturnType<typeof createPlaylistSelector>;
+type Cursor = ReturnType<Selector>;
+const clock = () => ({ wallTimeMs: Date.now(), elapsedMs: performance.now() });
+const scheduleFor = (node: NodeRecord, instance: string) => node.schedules?.find((item) => item.instance === instance);
+const assignmentFor = (node: NodeRecord, instance: string) =>
+  node.assignments?.find((item) => item.instance === instance);
+
+function effective(node: NodeRecord, instance: string, pin: ScheduleSceneReference, active: string | undefined) {
+  const schedule = scheduleFor(node, instance)!;
+  const current = assignmentFor(node, instance);
+  if (
+    schedule.active_version_id === active &&
+    current?.scene_id === pin.sceneId &&
+    current.scene_version_id === pin.versionId
+  )
+    return node;
+  return {
+    ...node,
+    schedules: node.schedules!.map((item) => (item === schedule ? { ...item, active_version_id: active } : item)),
+    assignments: [
+      ...(node.assignments ?? []).filter((item) => item.instance !== instance),
+      {
+        instance,
+        scene_id: pin.sceneId,
+        scene_version_id: pin.versionId,
+        revision: (current?.revision ?? 0) + 1,
+        updated_at: new Date().toISOString(),
+      },
+    ],
+  };
+}
+
+export class ScheduleActivation {
+  private readonly timers = new Map<string, { session: Session; timer: ReturnType<typeof setTimeout> }>();
+
+  constructor(
+    private readonly nodes: NodeRepository,
+    private readonly scenes: SceneRepository,
+    private readonly registry: SessionRegistry
+  ) {}
+
+  enable(address: string) {
+    return this.nodes.run(async () => {
+      const { node, instance } = await this.scenes.scheduleDisplay(address);
+      const schedule = scheduleFor(node, instance);
+      const version = schedule?.versions.find(({ id }) => id === schedule.candidate_version_id);
+      if (!version) throw new Error('Schedule unavailable');
+      await this.scenes.validatePins(node, instance, schedulePins(version.config));
+      const current = assignmentFor(node, instance);
+      if (schedule?.active_version_id === version.id && current) return { address, revision: current.revision };
+      const select = createPlaylistSelector(version.config, clock);
+      const cursor = select();
+      const next = effective(node, instance, cursor.scene, version.id);
+      return this.change(next, address, () => {
+        const session = this.registry.readyDisplay(node.node_id, address);
+        if (session) this.arm(session, address, select, cursor);
+      });
+    });
+  }
+
+  disable(address: string, pin: ScheduleSceneReference) {
+    return this.nodes.run(async () => {
+      const { node, instance } = await this.scenes.scheduleDisplay(address);
+      if (!scheduleFor(node, instance)) throw new Error('Schedule unavailable');
+      await this.scenes.validatePins(node, instance, [pin]);
+      const next = effective(node, instance, pin, undefined);
+      if (next === node) return { address, revision: assignmentFor(node, instance)!.revision };
+      return this.change(next, address, () => this.cancel(address));
+    });
+  }
+
+  async prepareReplay(node: NodeRecord, session: Session) {
+    const start: (() => void)[] = [];
+    for (const address of session.displayAddresses) {
+      const instance = address.slice(node.name.length + 1);
+      const schedule = scheduleFor(node, instance);
+      const version = schedule?.versions.find(({ id }) => id === schedule.active_version_id);
+      if (!version) continue;
+      const select = createPlaylistSelector(version.config, clock);
+      const cursor = select();
+      const next = effective(node, instance, cursor.scene, version.id);
+      if (this.registry.current(session.tokenId) !== session) break;
+      if (next !== node) {
+        const saved = await this.save(next, address);
+        if (!saved.committed) throw saved.failure?.error;
+        node = saved.node;
+      }
+      start.push(() => this.arm(session, address, select, cursor));
+    }
+    return {
+      node,
+      start: () => {
+        for (const arm of start) arm();
+      },
+    };
+  }
+
+  remove(session: Session) {
+    for (const address of session.displayAddresses) {
+      if (this.timers.get(address)?.session === session) this.cancel(address);
+    }
+  }
+
+  private cancel(address: string) {
+    clearTimeout(this.timers.get(address)?.timer);
+    this.timers.delete(address);
+  }
+
+  private arm(session: Session, address: string, select: Selector, cursor: Cursor) {
+    if (this.registry.readyDisplay(session.nodeId, address) !== session) return;
+    this.cancel(address);
+    if (cursor.delayMs === undefined) return;
+    const { wallTimeMs, elapsedMs } = clock();
+    const delay = Math.min(
+      (cursor.windowDeadlineMs ?? Infinity) - wallTimeMs,
+      (cursor.elapsedDeadlineMs ?? Infinity) - elapsedMs
+    );
+    const timer = setTimeout(
+      () => {
+        const current = () => this.timers.get(address)?.timer === timer;
+        void this.nodes
+          .run(async () => {
+            if (!current()) return;
+            const { node, instance } = await this.scenes.scheduleDisplay(address);
+            const active = scheduleFor(node, instance)?.active_version_id;
+            if (!current() || !active) return;
+            const nextCursor = select(cursor);
+            const next = effective(node, instance, nextCursor.scene, active);
+            const rearm = () => {
+              if (current()) this.arm(session, address, select, nextCursor);
+            };
+            if (next === node) return rearm();
+            await this.scenes.validatePins(node, instance, [nextCursor.scene]);
+            if (current()) await this.change(next, address, rearm, false);
+          })
+          .catch(() => session.close(1012));
+      },
+      Math.max(1, delay)
+    );
+    this.timers.set(address, { session, timer });
+  }
+
+  private async change(next: NodeRecord, address: string, onCommit: () => void, reportFailure = true) {
+    const saved = await this.save(next, address);
+    if (saved.node) await this.scenes.publishAssigned(saved.node, address);
+    else this.registry.closeDisplay(next.node_id, address);
+    if (saved.committed) onCommit();
+    if (saved.failure && (reportFailure || !saved.committed)) throw saved.failure.error;
+    return { address, revision: assignmentFor(next, address.slice(next.name.length + 1))!.revision };
+  }
+
+  private async save(next: NodeRecord, address: string) {
+    try {
+      await this.nodes.save(next);
+      return { node: next, committed: true as const };
+    } catch (error) {
+      const rows = await this.nodes.read().catch(() => []);
+      const node = rows.find(({ node_id }) => node_id === next.node_id);
+      const instance = address.slice(next.name.length + 1);
+      const failure = { error };
+      if (node && assignmentFor(node, instance)?.revision === assignmentFor(next, instance)?.revision)
+        return { node, committed: true as const, failure };
+      return { node, committed: false as const, failure };
+    }
+  }
+}
