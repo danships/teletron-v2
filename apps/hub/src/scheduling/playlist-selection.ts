@@ -25,9 +25,9 @@ function findEntry(entries: Entry[], start: number, eligible: (entry: Entry) => 
 }
 
 function selectionInWindow(previous: Selection | undefined, windowName: string | undefined, wallTimeMs: number) {
+  if (!previous || windowName === undefined || previous.windowName !== windowName) return undefined;
   // A delayed timer may wake in a later occurrence of the very same window.
-  if (previous?.windowName === windowName && wallTimeMs < (previous?.windowDeadlineMs ?? Infinity)) return previous;
-  return undefined;
+  return wallTimeMs < (previous.windowDeadlineMs ?? Infinity) ? previous : undefined;
 }
 
 function withDelay(selection: Selection, { wallTimeMs, elapsedMs }: ClockReading) {

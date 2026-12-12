@@ -68,6 +68,22 @@ describe('AT-SCH06 fixed playlist selection', () => {
     expect(select(gap)).toMatchObject({ scene: first, delayMs: 2000 });
   });
 
+  it('recomputes the gap deadline after the wall clock steps backward across windows', () => {
+    const clock = fakeClock(start + 2 * minute + 1000);
+    const eligible = vi.fn(() => true);
+    const select = createPlaylistSelector(config(), clock.read, eligible);
+    const gap = select();
+    expect(gap).toMatchObject({ scene: fallback, delayMs: 7 * 24 * 60 * minute - 2 * minute - 1000 });
+
+    clock.advance(250, -2 * minute - 2000);
+    const earlierGap = select(gap);
+    expect(earlierGap).toMatchObject({ scene: fallback, delayMs: 1000 });
+    expect(eligible).not.toHaveBeenCalled();
+
+    clock.advance(1000);
+    expect(select(earlierGap)).toMatchObject({ scene: first, delayMs: 2000 });
+  });
+
   it('skips an ineligible entry and wraps from the selected position', () => {
     const clock = fakeClock();
     const eligible = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
