@@ -16,3 +16,10 @@ Each roadmap slice has one spec in this folder (ADR-041). This is a protected pa
 Slice specs use `NNN-short-name.md`, for example `001-hub-and-first-display.md`.
 
 Use [template.md](template.md) for the slice spec and [pr-template.md](pr-template.md) for each PR implementation plan.
+
+## Index
+
+| Slice | Spec                                                  | PR plans                                             |
+| ----- | ----------------------------------------------------- | ---------------------------------------------------- |
+| 1     | [Hub and first display](001-hub-and-first-display.md) | [Slice 1 plans](001-hub-and-first-display/README.md) |
+| 2     | [Scheduling](002-scheduling.md)                       | [Slice 2 plans](002-scheduling/README.md)            |
