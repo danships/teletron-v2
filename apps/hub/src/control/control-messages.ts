@@ -8,29 +8,28 @@ import {
 } from '@teletron/protocol';
 import { z } from 'zod';
 
+const sceneCommand = z.strictObject({
+  name: nodeNameSchema,
+  nodeId: nodeIdSchema,
+  instance: capabilityInstanceSchema,
+  scene: sceneSchema,
+});
+const sceneReference = z.strictObject({ ok: z.literal(true), sceneId: z.string(), versionId: z.uuid() });
+
 export const commandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('node.create'), name: nodeNameSchema, grants: tokenGrantSchema }),
   z.strictObject({ type: z.literal('node.revoke'), nodeId: nodeIdSchema, tokenId: tokenIdSchema }),
   z.strictObject({ type: z.literal('node.issue-token'), nodeId: nodeIdSchema, grants: tokenGrantSchema }),
-  z.strictObject({
-    type: z.literal('scene.apply'),
-    name: nodeNameSchema,
-    nodeId: nodeIdSchema,
-    instance: capabilityInstanceSchema,
-    scene: sceneSchema,
-  }),
+  sceneCommand.extend({ type: z.literal('scene.apply') }),
+  sceneCommand.extend({ type: z.literal('scene.stage') }),
 ]);
 export type Command = z.infer<typeof commandSchema>;
 export const responseSchema = z.union([
   z.strictObject({ ok: z.literal(false), error: z.string() }),
   z.strictObject({ ok: z.literal(true) }),
   z.strictObject({ ok: z.literal(true), nodeId: nodeIdSchema, name: nodeNameSchema, token: z.string() }),
-  z.strictObject({
-    ok: z.literal(true),
-    sceneId: z.string(),
-    versionId: z.uuid(),
-    revision: z.number().int().positive(),
-  }),
+  sceneReference,
+  sceneReference.extend({ revision: z.number().int().positive() }),
 ]);
 export type Response = z.infer<typeof responseSchema>;
 export const MAX_BYTES = 128 * 1024;

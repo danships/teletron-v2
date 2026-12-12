@@ -6,10 +6,16 @@ import { weatherConfigurationMessage } from './config/weather.js';
 import { youtubeConfigurationMessage } from './config/youtube.js';
 class InputError extends Error {}
 
-async function main() {
-  const [name, nodeId, instance, path, extra] = process.argv.slice(2);
+function parseArguments() {
+  const stage = process.argv[2] === '--stage';
+  const [name, nodeId, instance, path, extra] = process.argv.slice(stage ? 3 : 2);
   if (!name || !nodeId || !instance || !path || extra)
-    throw new InputError('Usage: scene-cli NAME NODE_ID INSTANCE FILE');
+    throw new InputError('Usage: scene-cli [--stage] NAME NODE_ID INSTANCE FILE');
+  return { type: stage ? 'scene.stage' : 'scene.apply', name, nodeId, instance, path } as const;
+}
+
+async function main() {
+  const { path, ...command } = parseArguments();
   const content = await readFile(path, 'utf8').catch(() => {
     throw new InputError('Cannot read scene file');
   });
@@ -19,7 +25,7 @@ async function main() {
   } catch {
     throw new InputError('Invalid scene JSON');
   }
-  const parsed = commandSchema.safeParse({ type: 'scene.apply', name, nodeId, instance, scene });
+  const parsed = commandSchema.safeParse({ ...command, scene });
   if (!parsed.success) throw new InputError('Invalid scene or command');
   const result = await sendControlCommand(await parseControlSocket(process.env['HUB_CONTROL_SOCKET']), parsed.data);
   if (!result.ok) {

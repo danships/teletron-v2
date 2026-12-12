@@ -76,6 +76,7 @@ This folder holds the architecture decisions for Teletron. The source for ADR-00
 | [ADR-060](0060-map-open-meteo-with-the-shared-source-runner.md)                 | Map Open-Meteo with the shared source runner                                    | Proposed                     |
 | [ADR-061](0061-map-youtube-with-the-shared-source-runner.md)                    | Map YouTube with the shared source runner                                       | Proposed                     |
 | [ADR-062](0062-reuse-slice-1-delivery-for-scheduling.md)                        | Reuse Slice 1 delivery for scheduling                                           | Accepted                     |
+| [ADR-063](0063-reuse-local-scene-writes-for-staging.md)                         | Reuse local scene writes for staging                                            | Proposed                     |
 
 ## Deferred
 
