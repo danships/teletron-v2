@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { scheduleConfigSchema } from './schedule-config.js';
+import { parseScheduleConfigJson, scheduleConfigSchema } from './schedule-config.js';
 import { scheduleFixture } from './schedule-fixtures.js';
+
+function timeOfDay(minute: number): string {
+  return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+}
 
 describe('AT-SCH01 scheduling configuration', () => {
   const fixture = scheduleFixture();
@@ -65,5 +69,47 @@ describe('AT-SCH01 scheduling configuration', () => {
     const changed = { ...entry, duration: { ...entry!.duration, ...patch } };
     const config = { ...fixture, playlists: [{ ...playlist, entries: [changed] }] };
     expect(scheduleConfigSchema.safeParse(config).success).toBe(false);
+  });
+});
+
+describe('approved schedule authoring limits', () => {
+  const fixture = scheduleFixture();
+
+  it('counts UTF-8 file bytes including whitespace before parsing', () => {
+    const config = { ...fixture, windows: [{ ...fixture.windows[0], name: 'été' }] };
+    const json = JSON.stringify(config);
+    const exact = Buffer.from(json + ' '.repeat(262_144 - Buffer.byteLength(json)));
+    expect(parseScheduleConfigJson(exact).windows[0]?.name).toBe('été');
+    expect(() => parseScheduleConfigJson(Buffer.concat([exact, Buffer.from(' ')]))).toThrow(/262144/);
+  });
+
+  it('rejects malformed UTF-8 and JSON without exposing the input', () => {
+    const invalidUtf8 = Buffer.concat([Buffer.from('"'), Buffer.from([195]), Buffer.from('"')]);
+    expect(() => parseScheduleConfigJson(invalidUtf8)).toThrow('Invalid schedule JSON');
+    expect(() => parseScheduleConfigJson(Buffer.from('invalid input'))).toThrow('Invalid schedule JSON');
+  });
+
+  it('allows 64 nonoverlapping windows and rejects the 65th', () => {
+    const windows = Array.from({ length: 65 }, (_, minute) => ({
+      name: `window-${minute}`,
+      weekdays: ['mon'],
+      playlist: 'clock',
+      start: timeOfDay(minute),
+      end: timeOfDay(minute + 1),
+    }));
+    expect(scheduleConfigSchema.parse({ ...fixture, windows: windows.slice(0, 64) }).windows).toHaveLength(64);
+    expect(scheduleConfigSchema.safeParse({ ...fixture, windows }).success).toBe(false);
+  });
+
+  it('allows 64 entries in each playlist and rejects a playlist with 65', () => {
+    const [playlist] = fixture.playlists;
+    const entries = Array.from({ length: 64 }, () => playlist!.entries[0]);
+    const playlists = [
+      { name: 'clock', entries },
+      { name: 'second', entries },
+    ];
+    expect(scheduleConfigSchema.parse({ ...fixture, playlists }).playlists).toHaveLength(2);
+    const overLimit = [{ name: 'clock', entries: [...entries, entries[0]] }];
+    expect(scheduleConfigSchema.safeParse({ ...fixture, playlists: overLimit }).success).toBe(false);
   });
 });

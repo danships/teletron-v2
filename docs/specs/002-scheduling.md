@@ -44,6 +44,10 @@ at `e77d3c3c3dcf5c9901cd10e25d2b94e3e5911c0e` and the twelve
   fallback scene. Playlist entries pin immutable web scene versions. All
   duration modes have positive millisecond bounds. The hub records the
   effective assignment separately from scene content versions.
+- **Authoring limits** — one config file may contain up to 256 KiB (262,144
+  bytes) of UTF-8 JSON, including whitespace. A config may contain up to 64
+  windows, and each playlist may contain up to 64 entries. Dan confirmed
+  these limits on Orca Development item 44.
 - **Tables and documents** — extend the SuperSave `nodes` document with
   optional per-instance versioned scheduling configuration. Store the
   effective assignment and monotonic delivery revision in the existing
@@ -149,7 +153,6 @@ checks and `pnpm check`.
 
 | Owner               | Decision or evidence                                                                                                                                            | Needed before        |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
-| Dan                 | Confirm the schedule authoring limits.                                                                                                                          | S2-PR1               |
 | Dan and Development | Approve the expression engine, exposed cache fields, staleness and output policy after bounded-evaluation and supply-chain evidence.                            | S2-PR6               |
 | Dan and Development | Confirm the first user-visible done-module behavior and the trusted local renderer-to-node path. Verify negotiation against a released 1.0 node.                | S2-PR7 and S2-PR8    |
 | Development and Dan | Verify the physical Pi/Caddy wall with non-production YouTube settings. PR #20 records fixture and TLS smoke evidence and leaves physical wall acceptance open. | S2-PR9 wall sign-off |

@@ -6,6 +6,9 @@ import { sceneRecordSchema } from '../scenes/scene-record.js';
 export const weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 export const minutesPerDay = 24 * 60;
 
+const maxScheduleBytes = 256 * 1024;
+const maxWindows = 64;
+const maxPlaylistEntries = 64;
 const nameSchema = z
   .string()
   .min(1)
@@ -49,7 +52,10 @@ export type FixedDuration = z.infer<typeof fixedDurationSchema>;
 
 export const schedulePlaylistSchema = z.strictObject({
   name: nameSchema,
-  entries: z.array(z.strictObject({ scene: scheduleSceneReferenceSchema, duration: fixedDurationSchema })).min(1),
+  entries: z
+    .array(z.strictObject({ scene: scheduleSceneReferenceSchema, duration: fixedDurationSchema }))
+    .min(1)
+    .max(maxPlaylistEntries),
 });
 export type SchedulePlaylist = z.infer<typeof schedulePlaylistSchema>;
 
@@ -91,7 +97,7 @@ export const scheduleConfigSchema = z
     timeZone: z.string().refine(isTimeZone, 'Expected an IANA time zone'),
     fallback: scheduleSceneReferenceSchema,
     playlists: z.array(schedulePlaylistSchema).refine(uniqueNames, 'Playlist names must be unique'),
-    windows: z.array(scheduleWindowSchema).refine(uniqueNames, 'Window names must be unique'),
+    windows: z.array(scheduleWindowSchema).max(maxWindows).refine(uniqueNames, 'Window names must be unique'),
   })
   .refine(
     ({ playlists, windows }) => {
@@ -108,3 +114,17 @@ export const scheduleConfigSchema = z
     { message: 'Windows on a shared weekday must not overlap', path: ['windows'] }
   );
 export type ScheduleConfig = z.infer<typeof scheduleConfigSchema>;
+
+/** Validates the original file bytes before decoding or parsing the schedule. */
+export function parseScheduleConfigJson(bytes: Uint8Array): ScheduleConfig {
+  if (bytes.byteLength > maxScheduleBytes) {
+    throw new Error(`Schedule JSON exceeds ${maxScheduleBytes} bytes`);
+  }
+  let input: unknown;
+  try {
+    input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
+    throw new Error('Invalid schedule JSON');
+  }
+  return scheduleConfigSchema.parse(input);
+}
