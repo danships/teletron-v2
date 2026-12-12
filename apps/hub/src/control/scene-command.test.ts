@@ -17,8 +17,11 @@ it('accepts stage with the same strict scene and target fields as apply', () => 
   expect(commandSchema.safeParse({ ...command, scene: { ...scene, extra: true } }).success).toBe(false);
 });
 
-it('accepts a stage reference and rejects unknown response fields', () => {
-  const reference = { ok: true, sceneId: 'scene-storage', versionId: randomUUID() };
+it('requires a valid version UUID and rejects unknown fields in a stage reference', () => {
+  const withoutVersion = { ok: true, sceneId: 'scene-storage' };
+  const reference = { ...withoutVersion, versionId: randomUUID() };
   expect(responseSchema.parse(reference)).toEqual(reference);
   expect(responseSchema.safeParse({ ...reference, extra: true }).success).toBe(false);
+  expect(responseSchema.safeParse(withoutVersion).success).toBe(false);
+  expect(responseSchema.safeParse({ ...reference, versionId: 'bad-uuid' }).success).toBe(false);
 });
