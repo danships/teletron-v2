@@ -8,13 +8,16 @@ import {
 } from '@teletron/protocol';
 import { z } from 'zod';
 
-const sceneCommand = z.strictObject({
+export const sceneCommand = z.strictObject({
   name: nodeNameSchema,
   nodeId: nodeIdSchema,
   instance: capabilityInstanceSchema,
   scene: sceneSchema,
 });
-const sceneReference = z.strictObject({ ok: z.literal(true), sceneId: z.string(), versionId: z.uuid() });
+export type SceneCommand = z.infer<typeof sceneCommand>;
+
+export const sceneReference = z.strictObject({ ok: z.literal(true), sceneId: z.string(), versionId: z.uuid() });
+export type SceneReference = z.infer<typeof sceneReference>;
 
 export const commandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('node.create'), name: nodeNameSchema, grants: tokenGrantSchema }),

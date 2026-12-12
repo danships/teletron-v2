@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
-import { commandSchema } from './control-messages.js';
+import { commandSchema, responseSchema } from './control-messages.js';
 import { scene } from '../scenes/scene.fixture.js';
 
 it('rejects invalid scene apply commands before they reach persistence', () => {
@@ -15,4 +15,10 @@ it('accepts stage with the same strict scene and target fields as apply', () => 
   expect(commandSchema.safeParse({ ...command, extra: true }).success).toBe(false);
   expect(commandSchema.safeParse({ ...command, instance: 'bad/instance' }).success).toBe(false);
   expect(commandSchema.safeParse({ ...command, scene: { ...scene, extra: true } }).success).toBe(false);
+});
+
+it('accepts a stage reference and rejects unknown response fields', () => {
+  const reference = { ok: true, sceneId: 'scene-storage', versionId: randomUUID() };
+  expect(responseSchema.parse(reference)).toEqual(reference);
+  expect(responseSchema.safeParse({ ...reference, extra: true }).success).toBe(false);
 });
