@@ -55,6 +55,19 @@ export class SceneRepository {
     this.pendingDelivery.delete(address);
   }
 
+  async stage(name: string, nodeId: string, instance: string, input: unknown) {
+    const spec = sceneSchema.parse(input);
+    return this.nodes.run(async () => {
+      const { node, previous } = await this.validateTarget(name, nodeId, instance, spec);
+      this.validateFrame(node, instance, spec);
+      const { scene, version } = await this.saveVersion(name, previous, spec, new Date().toISOString());
+      await this.prune(scene);
+      const reference = { sceneId: scene.id, versionId: version.id };
+      console.log(JSON.stringify({ event: 'scene.stage', ...reference, nodeId, address: `${node.name}/${instance}` }));
+      return reference;
+    });
+  }
+
   async apply(name: string, nodeId: string, instance: string, input: unknown) {
     const spec = sceneSchema.parse(input);
     return this.nodes.run(async () => {
@@ -75,11 +88,7 @@ export class SceneRepository {
   }
 
   private async applyValidated(name: string, nodeId: string, instance: string, spec: Scene) {
-    const nodes = await this.nodes.read();
-    const node = this.findDisplay(nodes, nodeId, instance);
-    this.validateScene(spec);
-    const rows = await this.scenes.getAll();
-    const previous = rows.map((row) => sceneRecordSchema.parse(row)).find((row) => row.name === name);
+    const { node, previous } = await this.validateTarget(name, nodeId, instance, spec);
     const current = node.assignments?.find((assignment) => assignment.instance === instance);
     const address = `${node.name}/${instance}`;
     const stored = this.matchingVersion(previous, current, spec);
@@ -91,7 +100,6 @@ export class SceneRepository {
     this.validateFrame(node, instance, spec);
     const now = new Date().toISOString();
     const { scene, version } = await this.saveVersion(name, previous, spec, now);
-    if (!scene.id) throw new Error('Scene has no storage ID');
     const assignment = {
       instance,
       scene_id: scene.id,
@@ -99,7 +107,6 @@ export class SceneRepository {
       revision: (current?.revision ?? 0) + 1,
       updated_at: now,
     };
-    await this.validateReference(assignment.scene_id, assignment.scene_version_id);
     try {
       await this.nodes.save({
         ...node,
@@ -113,6 +120,14 @@ export class SceneRepository {
     this.deliver(node.node_id, { address, sceneRev: assignment.revision, scene: version.spec });
     await this.prune(scene);
     return { ...assignment, address, scene: spec, changed: true };
+  }
+
+  private async validateTarget(name: string, nodeId: string, instance: string, spec: Scene) {
+    const node = this.findDisplay(await this.nodes.read(), nodeId, instance);
+    this.validateScene(spec);
+    const rows = await this.scenes.getAll();
+    const previous = rows.map((row) => sceneRecordSchema.parse(row)).find((row) => row.name === name);
+    return { node, previous };
   }
 
   private deliver(nodeId: string, body: DisplaySceneSetBody) {
@@ -166,13 +181,18 @@ export class SceneRepository {
   }
 
   private async saveVersion(name: string, scene: SceneRecord | undefined, spec: Scene, now: string) {
-    let version = scene?.versions.at(-1);
-    if (scene && version && isDeepStrictEqual(version.spec, spec)) return { scene, version };
-    version = { id: randomUUID(), version: (version?.version ?? 0) + 1, spec, created_at: now };
-    const saved = scene
-      ? await this.scenes.update({ ...scene, versions: [...scene.versions, version] })
-      : await this.scenes.create(sceneRecordSchema.parse({ name, created_at: now, versions: [version] }));
-    return { scene: saved, version };
+    const latest = scene?.versions.at(-1);
+    let version = latest;
+    let saved = scene;
+    if (!saved || !version || !isDeepStrictEqual(version.spec, spec)) {
+      version = { id: randomUUID(), version: (latest?.version ?? 0) + 1, spec, created_at: now };
+      saved = saved
+        ? await this.scenes.update({ ...saved, versions: [...saved.versions, version] })
+        : await this.scenes.create(sceneRecordSchema.parse({ name, created_at: now, versions: [version] }));
+    }
+    if (!saved.id) throw new Error('Scene has no storage ID');
+    await this.validateReference(saved.id, version.id);
+    return { scene: { ...saved, id: saved.id }, version };
   }
 
   private async prune(scene: SceneRecord) {
@@ -188,7 +208,7 @@ export class SceneRepository {
       );
       if (retained.length !== scene.versions.length) await this.scenes.update({ ...scene, versions: retained });
     } catch {
-      // Retaining extra history is safe after the assignment has been saved.
+      // Retaining extra history is safe if pruning fails.
     }
   }
 }

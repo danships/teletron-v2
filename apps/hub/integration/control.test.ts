@@ -58,6 +58,35 @@ afterAll(async () => {
 });
 
 describe('control acceptance', () => {
+  it('AT-SCH03: stages through the scene CLI and returns the same reference on retry', async () => {
+    const created = await sendControlCommand(socket, { type: 'node.create', name: 'stage-wall', grants: [...grants] });
+    if (!created.ok || !('nodeId' in created)) throw new Error('create failed');
+    const target = { nodeId: created.nodeId, instance: 'hdmi' };
+    const applied = await sendControlCommand(socket, { type: 'scene.apply', name: 'stage-current', ...target, scene });
+    expect(applied).toMatchObject({ ok: true, revision: 1 });
+    const storedBefore = await rows.getAll();
+    const before = storedBefore.find((entry) => entry.node_id === target.nodeId);
+    expect(before).toMatchObject({ assignments: [{ instance: 'hdmi', revision: 1 }] });
+
+    const file = path.join(directory, 'stage.json');
+    await writeFile(file, JSON.stringify(scene));
+    const result = await run(
+      process.execPath,
+      ['apps/hub/dist/scene-cli.js', '--stage', 'stage-candidate', target.nodeId, target.instance, file],
+      { env: { ...process.env, HUB_CONTROL_SOCKET: socket } }
+    );
+    const staged: unknown = JSON.parse(result.stdout);
+    expect(staged).toEqual({ ok: true, sceneId: expect.any(String), versionId: expect.any(String) });
+    const retry = { type: 'scene.stage', name: 'stage-candidate', ...target, scene };
+    expect(await sendControlCommand(socket, retry)).toEqual(staged);
+    expect(await sendControlCommand(socket, { ...retry, instance: 'other' })).toEqual({
+      ok: false,
+      error: 'Display unavailable',
+    });
+    const storedAfter = await rows.getAll();
+    expect(storedAfter.find((entry) => entry.node_id === target.nodeId)).toEqual(before);
+  });
+
   it('applies a scene and reports safe CLI usage, input, validation and rejection errors', async () => {
     const created = await sendControlCommand(socket, { type: 'node.create', name: 'scene-wall', grants: [...grants] });
     if (!created.ok || !('nodeId' in created)) throw new Error('create failed');

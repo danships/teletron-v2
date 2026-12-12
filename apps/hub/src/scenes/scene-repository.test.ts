@@ -55,6 +55,68 @@ function makeRepository() {
   return { nodeId, node, nodes, scenes, repository };
 }
 describe('scene assignment acceptance', () => {
+  it('AT-SCH03: stages immutable versions and serializes equal retries without delivering', async () => {
+    const { nodeId, node, nodes, scenes, repository } = makeRepository();
+    const publish = vi.fn(() => true);
+    const recover = vi.fn();
+    repository.onAssignment(publish, recover);
+    const applied = await repository.apply('wall', nodeId, 'hdmi', scene);
+    const changed = structuredClone(scene);
+    changed.grid.padding = 'large';
+    const [staged, retried] = await Promise.all([
+      repository.stage('wall', nodeId, 'hdmi', changed),
+      repository.stage('wall', nodeId, 'hdmi', structuredClone(changed)),
+    ]);
+
+    expect(staged).toEqual({ sceneId: applied.scene_id, versionId: expect.any(String) });
+    expect(staged.versionId).not.toBe(applied.scene_version_id);
+    expect(retried).toEqual(staged);
+    expect(scenes.update).toHaveBeenCalledTimes(1);
+    expect(await scenes.getAll()).toMatchObject([
+      {
+        versions: [
+          { id: applied.scene_version_id, spec: scene },
+          { id: staged.versionId, spec: changed },
+        ],
+      },
+    ]);
+    expect(await repository.assigned(node as NodeRecord, 'display/hdmi')).toEqual({
+      address: 'display/hdmi',
+      sceneRev: applied.revision,
+      scene,
+    });
+    expect(nodes.update).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(recover).not.toHaveBeenCalled();
+  });
+
+  it('reuses a newly staged version after an uncertain write', async () => {
+    const { nodeId, nodes, scenes, repository } = makeRepository();
+    const create = scenes.create.getMockImplementation()!;
+    scenes.create.mockImplementationOnce(async (input) => {
+      await create(input);
+      throw new Error('lost response');
+    });
+    await expect(repository.stage('wall', nodeId, 'hdmi', scene)).rejects.toThrow('lost response');
+    const staged = await repository.stage('wall', nodeId, 'hdmi', scene);
+    expect(await scenes.getAll()).toMatchObject([{ id: staged.sceneId, versions: [{ id: staged.versionId }] }]);
+    expect(scenes.create).toHaveBeenCalledTimes(1);
+    expect(nodes.update).not.toHaveBeenCalled();
+  });
+
+  it('checks stage grants, saved receive limits and provider validation before writing', async () => {
+    const { nodeId, node, nodes, scenes, repository } = makeRepository();
+    await expect(repository.stage('wall', nodeId, 'other', scene)).rejects.toThrow('Display unavailable');
+    Object.assign(node, { display_limits: [{ instance: 'hdmi', max_json_bytes: 256 }] });
+    await expect(repository.stage('wall', nodeId, 'hdmi', scene)).rejects.toThrow('Scene frame too large');
+    await repository.configureValidation(() => {
+      throw new Error('Invalid provider configuration');
+    });
+    await expect(repository.stage('wall', nodeId, 'hdmi', scene)).rejects.toThrow('Invalid provider configuration');
+    expect(scenes.create).not.toHaveBeenCalled();
+    expect(nodes.update).not.toHaveBeenCalled();
+  });
+
   it('rejects an oversized complete scene frame before any write', async () => {
     const { nodeId, nodes, scenes, repository } = makeRepository();
     const leaf = {

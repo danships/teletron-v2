@@ -5,7 +5,7 @@ import { WeatherConfigurationError } from '../config/weather.js';
 import { YoutubeConfigurationError } from '../config/youtube.js';
 import { executeCommand } from '../nodes/node-commands.js';
 import type { NodeRepository } from '../nodes/node-repository.js';
-import { commandSchema, MAX_BYTES } from './control-messages.js';
+import { commandSchema, MAX_BYTES, type Command, type Response } from './control-messages.js';
 import { DisplayUnavailable, type SceneRepository } from '../scenes/scene-repository.js';
 
 async function removeStale(path: string) {
@@ -31,6 +31,17 @@ async function removeStale(path: string) {
   await unlink(path);
 }
 
+async function executeSceneCommand(
+  command: Extract<Command, { type: `scene.${string}` }>,
+  scenes?: SceneRepository
+): Promise<Response> {
+  if (!scenes) throw new Error('Scene service unavailable');
+  const { type, name, nodeId, instance, scene } = command;
+  if (type === 'scene.stage') return { ok: true, ...(await scenes.stage(name, nodeId, instance, scene)) };
+  const result = await scenes.apply(name, nodeId, instance, scene);
+  return { ok: true, sceneId: result.scene_id, versionId: result.scene_version_id, revision: result.revision };
+}
+
 function handle(
   socket: Socket,
   nodes: NodeRepository,
@@ -52,16 +63,10 @@ function handle(
         if (oversized || !text.endsWith('\n') || text.indexOf('\n') !== text.length - 1)
           throw new Error('Invalid frame');
         const command = commandSchema.parse(JSON.parse(text));
-        if (command.type === 'scene.apply') {
-          if (!scenes) throw new Error('Scene service unavailable');
-          const result = await scenes.apply(command.name, command.nodeId, command.instance, command.scene);
-          response = {
-            ok: true,
-            sceneId: result.scene_id,
-            versionId: result.scene_version_id,
-            revision: result.revision,
-          };
-        } else response = await executeCommand(command, nodes, closeSession);
+        response =
+          command.type === 'scene.apply' || command.type === 'scene.stage'
+            ? await executeSceneCommand(command, scenes)
+            : await executeCommand(command, nodes, closeSession);
       } catch (error) {
         if (error instanceof DisplayUnavailable) response = { ok: false, error: 'Display unavailable' };
         if (error instanceof WeatherConfigurationError || error instanceof YoutubeConfigurationError)

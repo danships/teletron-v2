@@ -48,6 +48,14 @@ pnpm --filter @teletron/hub scene-cli wall '<node-id>' hdmi ../../examples/scene
 The scene path is relative to the hub package because pnpm runs the script
 there. The CLI uses the live local control socket.
 
+To save a scene version for schedule authoring while keeping the display's
+current assignment, add `--stage`. The command returns `sceneId` and
+`versionId` for the staged version.
+
+```sh
+pnpm --filter @teletron/hub scene-cli --stage wall-candidate '<node-id>' hdmi ../../examples/scenes/first-display.json
+```
+
 ## Caddy and Raspberry Pi
 
 Point the hub hostname's DNS at the server and let Caddy terminate TLS. With
