@@ -24,10 +24,14 @@ function findEntry(entries: Entry[], start: number, eligible: (entry: Entry) => 
   return { scene: undefined, durationMs: fallbackRetryMs, nextIndex: start };
 }
 
-function selectionInWindow(previous: Selection | undefined, windowName: string | undefined, wallTimeMs: number) {
+function selectionInWindow(
+  previous: Selection | undefined,
+  windowName: string | undefined,
+  windowDeadlineMs: number | undefined
+) {
   if (!previous || windowName === undefined || previous.windowName !== windowName) return undefined;
-  // A delayed timer may wake in a later occurrence of the very same window.
-  return wallTimeMs < (previous.windowDeadlineMs ?? Infinity) ? previous : undefined;
+  // The recurring window name can be the same after a clock step or a delayed timer.
+  return previous.windowDeadlineMs === windowDeadlineMs ? previous : undefined;
 }
 
 function withDelay(selection: Selection, { wallTimeMs, elapsedMs }: ClockReading) {
@@ -52,7 +56,8 @@ export function createPlaylistSelector(
     const now = readClock();
     const window = calendar.match(now.wallTimeMs);
     const windowName = window?.name;
-    const current = selectionInWindow(previous, windowName, now.wallTimeMs);
+    const windowDeadlineMs = calendar.nextBoundary(now.wallTimeMs);
+    const current = selectionInWindow(previous, windowName, windowDeadlineMs);
     if (current && now.elapsedMs < (current.elapsedDeadlineMs ?? Infinity)) return withDelay(current, now);
 
     const start = current?.nextIndex ?? 0;
@@ -62,7 +67,7 @@ export function createPlaylistSelector(
         scene: candidate.scene ?? config.fallback,
         windowName,
         nextIndex: candidate.nextIndex,
-        windowDeadlineMs: calendar.nextBoundary(now.wallTimeMs),
+        windowDeadlineMs,
         elapsedDeadlineMs: window ? now.elapsedMs + candidate.durationMs : undefined,
       },
       now

@@ -141,6 +141,20 @@ describe('AT-SCH06 fixed playlist selection', () => {
     expect(eligible).toHaveBeenCalledTimes(2);
   });
 
+  it('resets the cursor when the wall clock steps back into an earlier occurrence of the same window', () => {
+    const laterStart = start + 7 * 24 * 60 * minute;
+    const clock = fakeClock(laterStart);
+    const select = createPlaylistSelector(config(), clock.read);
+    const initial = select();
+    clock.advance(2000);
+    const later = select(initial);
+    expect(later).toMatchObject({ scene: second, delayMs: 2000 });
+
+    const earlier = start + minute - 1000;
+    clock.advance(250, earlier - (laterStart + 2000));
+    expect(select(later)).toMatchObject({ scene: first, delayMs: 1000 });
+  });
+
   it('advances a delayed singleton once and starts its duration at the current elapsed time', () => {
     const clock = fakeClock();
     const input = config();
