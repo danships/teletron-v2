@@ -24,4 +24,5 @@ it('requires a valid version UUID and rejects unknown fields in a stage referenc
   expect(responseSchema.safeParse({ ...reference, extra: true }).success).toBe(false);
   expect(responseSchema.safeParse(withoutVersion).success).toBe(false);
   expect(responseSchema.safeParse({ ...reference, versionId: 'bad-uuid' }).success).toBe(false);
+  expect(responseSchema.safeParse({ ...reference, versionId: 123 }).success).toBe(false);
 });
