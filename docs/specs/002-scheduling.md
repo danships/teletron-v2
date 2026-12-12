@@ -54,8 +54,11 @@ at `e77d3c3c3dcf5c9901cd10e25d2b94e3e5911c0e` and the twelve
 - **Protocol** — retain current scene/data/ready/resync messages. Propose
   protocol 1.1 with an optional completion module ID on `display.scene.set`
   and a node-to-hub `display.scene.done` carrying address, scene revision and
-  module ID. Older peers use the timed maximum for a done entry. The first
-  completion fixture would use existing web components and a local timer.
+  module ID. A 1.1 node accepts a negotiated 1.0 welcome from a 1.0 hub and
+  follows the 1.0 message contract. A 1.1 hub also negotiates 1.0 with a 1.0
+  node and uses the timed maximum for a done entry. Test both upgrade orders.
+  The first completion fixture would use existing web components and a
+  local timer.
 - **Dependencies and reuse** — see [proposed ADR-062](../adr/0062-reuse-slice-1-delivery-for-scheduling.md).
   Prefer native time/zone APIs, existing Zod/SuperSave, and one small expression
   library after verification. Package selection stays open.
@@ -112,7 +115,8 @@ checks and `pnpm check`.
       cached inputs only. Missing, stale, invalid or failed results skip entries as
       specified and finite durations stay within bounds.
 - [ ] **AT-SCH09:** Given a negotiated 1.1 session, completion round-trips with
-      strict addressing and revision validation. A 1.0 session receives a valid
+      strict addressing and revision validation. In both upgrade orders the
+      peers negotiate 1.0 and the node accepts the welcome, receives a valid
       Slice 1 scene or compatible fallback and can still use the static path.
 - [ ] **AT-SCH10:** Given a done entry, the active module advances it no earlier
       than its minimum, its maximum advances it without a signal, and stale,

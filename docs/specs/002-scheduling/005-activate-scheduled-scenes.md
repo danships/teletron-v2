@@ -13,10 +13,10 @@ Connect fixed playlists to live delivery and resume. Introduce explicit schedule
 
 ## Implementation Steps
 
-1. [ ] Write transport tests first for two consecutive scenes, receive-size rejection, disconnect/reconnect, stale timers and save-before-send recovery.
-2. [ ] Wire schedule enable/disable and selection to the existing hub queue. Revalidate references and grants before promoting a saved candidate or restoring a static scene. Save the effective scene/version and new monotonic revision in the existing assignment slot before publishing through the scene repository. Update activation mode, active config version and assignment in one node write.
+1. [ ] Write CLI and transport tests first for enable and disable through local IPC, two consecutive scenes, receive-size rejection, disconnect/reconnect, stale timers and save-before-send recovery. Include an uncertain write followed by an equal retry and cases where rereading or delivery fails.
+2. [ ] Extend `apps/hub/src/schedule-cli.ts` with enable and disable commands over the same-user control socket. Wire the commands and selection to the existing hub queue. Revalidate references, provider settings and grants before promoting a saved candidate or restoring a static scene. Save the effective scene/version and new monotonic revision in the existing assignment slot before publishing through the scene repository. Update activation mode, active config version and assignment in one node write.
 3. [ ] Start or reconcile from the current window before initial session replay. Keep a single active timer for the ready current session and invalidate old callbacks on replacement, revoke, disconnect or config change.
-4. [ ] Reuse `scene-frames.ts` for scene/snapshot ordering, the visible-scene source subscription path and `display.resync`. Reconcile an uncertain saved write by reading current state or closing for replay. Preserve direct apply for unscheduled targets.
+4. [ ] Reuse `scene-frames.ts` for scene/snapshot ordering, the visible-scene source subscription path and `display.resync`. After an uncertain saved write, reread the saved assignment and deliver its scene and current snapshots at the saved revision, or close the session for replay if reread or delivery fails. Complete reconciliation before returning or allowing an equal retry as a no-op. Recovery reuses the saved scene version and revision. Preserve direct apply for unscheduled targets.
 
 ## Acceptance Tests Covered
 
@@ -26,7 +26,7 @@ Connect fixed playlists to live delivery and resume. Introduce explicit schedule
 
 ## Verification
 
-Run session delivery/recovery and source-session tests, then `pnpm check`.
+Run schedule enable/disable CLI, session delivery/recovery and source-session tests, then `pnpm check`.
 
 ## Edge Cases & Error Handling
 

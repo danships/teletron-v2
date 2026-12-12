@@ -1,6 +1,7 @@
 # ADR-062: Reuse Slice 1 delivery for scheduling
 
 - Status: Proposed
+- Date: 2026-12-12
 - Deciders: Dan
 - Source: [Spec 002](../specs/002-scheduling.md) and [ADR-040](0040-reuse-libraries-do-not-adopt-platforms.md)
 

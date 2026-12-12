@@ -13,10 +13,11 @@ Save a pending schedule through local control. Keep the currently applied static
 
 ## Implementation Steps
 
-1. [ ] Write isolated SuperSave/MySQL and local IPC tests first. Seed a legacy node document, simulate an interrupted response and check that all still-referenced scene versions survive pruning.
+1. [ ] Write isolated SuperSave/MySQL, local IPC and schedule apply CLI tests first. Seed a legacy node document and simulate an interrupted response. Verify that missing provider settings block startup for live or active scene references, while inactive references allow startup and retain their scene pins through pruning.
 2. [ ] Extend the optional per-instance node document in `db/schema/node.ts` and `nodes/node-record.ts` for timestamped, immutable schedule versions with actor metadata. Follow the shipped document model in [ADR-057](../../adr/0057-supersave-beta-and-persistence-compatibility.md).
-3. [ ] Add `schedule.apply` to the same-user control stack to save a JSON config. Validate display grants, resolved scene versions, frame limits and provider requirements in the write queue. Reuse an equal current config on retry.
-4. [ ] Use the ADR-034 retention rule, protect any active schedule version, and include fallback and playlist pins from all retained schedule versions in scene pruning. Include scheduled scene references in hub startup provider validation.
+3. [ ] Add a schedule apply command in `apps/hub/src/schedule-cli.ts` that reads a local JSON file and sends `schedule.apply` over the same-user control socket. Validate display grants, resolved scene versions, frame limits and provider requirements in the hub write queue. Reuse an equal saved candidate on retry.
+4. [ ] At hub startup, validate provider settings for live assignments and all scenes referenced by active schedules. Leave inactive candidates and history out of startup validation. Require provider revalidation before a candidate is promoted in the [activation plan](005-activate-scheduled-scenes.md).
+5. [ ] Use the ADR-034 retention rule and protect any active schedule version. When pruning scenes, protect fallback and playlist pins from every retained schedule version, including inactive candidates and history.
 
 ## Acceptance Tests Covered
 
@@ -28,7 +29,7 @@ Save a pending schedule through local control. Keep the currently applied static
 
 ## Verification
 
-Run the schedule IPC and isolated MySQL tests, then `pnpm check`.
+Run the schedule apply CLI, IPC and isolated MySQL tests, then `pnpm check`.
 
 ## Edge Cases & Error Handling
 
