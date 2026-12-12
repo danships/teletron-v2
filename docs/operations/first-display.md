@@ -56,6 +56,17 @@ current assignment, add `--stage`. The command returns `sceneId` and
 pnpm --filter @teletron/hub scene-cli --stage wall-candidate '<node-id>' hdmi ../../examples/scenes/first-display.json
 ```
 
+Save a pending schedule as the hub user after staging its fallback and playlist
+scenes. In the JSON file, use the display address (for example
+`wall-pi/hdmi`) and copy each `sceneId` and `versionId` from staging.
+
+```sh
+pnpm --filter @teletron/hub schedule-cli /absolute/path/to/schedule.json
+```
+
+The command prints the address and saved version ID. The display continues
+showing its assigned scene.
+
 ## Caddy and Raspberry Pi
 
 Point the hub hostname's DNS at the server and let Caddy terminate TLS. With

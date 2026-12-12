@@ -12,11 +12,10 @@ export async function configureSources(
 ) {
   const weather = weatherConfiguration(environment);
   const youtube = youtubeConfiguration(environment);
-  if (!weather.coordinates || !youtube.credentials)
-    await scenes.configureValidation((scene) => {
-      weather.validateScene(scene);
-      youtube.validateScene(scene);
-    });
+  await scenes.configureValidation((scene) => {
+    weather.validateScene(scene);
+    youtube.validateScene(scene);
+  });
   const sources: SourceDefinition[] = [];
   if (weather.coordinates) sources.push(openMeteoSource(weather.coordinates, fetchers.weather));
   if (youtube.credentials) sources.push(youtubeFollowersSource(youtube.credentials, fetchers.youtube));
