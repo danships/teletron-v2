@@ -56,6 +56,53 @@ current assignment, add `--stage`. The command returns `sceneId` and
 pnpm --filter @teletron/hub scene-cli --stage wall-candidate '<node-id>' hdmi ../../examples/scenes/first-display.json
 ```
 
+Save a pending schedule as the hub user after staging its fallback and playlist
+scenes. Save the example below as `schedule.json` and replace both pairs of
+`sceneId` and `versionId` with the values printed by the staging command.
+This example schedules the `daytime` playlist on weekdays from 08:00 to 18:00
+in Amsterdam and uses the fallback outside that window.
+
+```json
+{
+  "address": "wall-pi/hdmi",
+  "timeZone": "Europe/Amsterdam",
+  "fallback": {
+    "sceneId": "staged-fallback-scene-id",
+    "versionId": "2b6b2626-ec40-48c7-8fd4-1cb7cbdd078a"
+  },
+  "playlists": [
+    {
+      "name": "daytime",
+      "entries": [
+        {
+          "scene": {
+            "sceneId": "staged-playlist-scene-id",
+            "versionId": "b465e6a1-f3ed-4db2-8e74-a584684a7d95"
+          },
+          "duration": { "kind": "fixed", "durationMs": 30000, "minMs": 30000, "maxMs": 30000 }
+        }
+      ]
+    }
+  ],
+  "windows": [
+    {
+      "name": "weekday-daytime",
+      "weekdays": ["mon", "tue", "wed", "thu", "fri"],
+      "start": "08:00",
+      "end": "18:00",
+      "playlist": "daytime"
+    }
+  ]
+}
+```
+
+```sh
+pnpm --filter @teletron/hub schedule-cli /absolute/path/to/schedule.json
+```
+
+The command prints the address and saved version ID. The display continues
+showing its assigned scene.
+
 ## Caddy and Raspberry Pi
 
 Point the hub hostname's DNS at the server and let Caddy terminate TLS. With

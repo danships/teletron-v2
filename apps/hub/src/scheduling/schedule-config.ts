@@ -6,7 +6,7 @@ import { sceneRecordSchema } from '../scenes/scene-record.js';
 export const weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 export const minutesPerDay = 24 * 60;
 
-const maxScheduleBytes = 256 * 1024;
+export const maxScheduleBytes = 256 * 1024;
 const maxWindows = 64;
 const maxPlaylistEntries = 64;
 const nameSchema = z
@@ -114,6 +114,10 @@ export const scheduleConfigSchema = z
     { message: 'Windows on a shared weekday must not overlap', path: ['windows'] }
   );
 export type ScheduleConfig = z.infer<typeof scheduleConfigSchema>;
+
+export function schedulePins(config: ScheduleConfig): ScheduleSceneReference[] {
+  return [config.fallback, ...config.playlists.flatMap(({ entries }) => entries.map(({ scene }) => scene))];
+}
 
 /** Validates the original file bytes before decoding or parsing the schedule. */
 export function parseScheduleConfigJson(bytes: Uint8Array): ScheduleConfig {

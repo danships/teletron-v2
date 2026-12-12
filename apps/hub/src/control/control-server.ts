@@ -5,8 +5,9 @@ import { WeatherConfigurationError } from '../config/weather.js';
 import { YoutubeConfigurationError } from '../config/youtube.js';
 import { executeCommand } from '../nodes/node-commands.js';
 import type { NodeRepository } from '../nodes/node-repository.js';
-import { commandSchema, MAX_BYTES, type Command, type Response } from './control-messages.js';
+import { commandSchema, MAX_BYTES, MAX_REQUEST_BYTES, type Command, type Response } from './control-messages.js';
 import { DisplayUnavailable, type SceneRepository } from '../scenes/scene-repository.js';
+import { applySchedule } from '../scheduling/schedule-command.js';
 
 async function removeStale(path: string) {
   let entry;
@@ -42,6 +43,15 @@ async function executeSceneCommand(
   return { ok: true, sceneId: result.scene_id, versionId: result.scene_version_id, revision: result.revision };
 }
 
+function decodeCommand(input: Buffer, oversized: boolean): Command {
+  if (oversized) throw new Error('Invalid frame');
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(input);
+  if (!text.endsWith('\n') || text.indexOf('\n') !== text.length - 1) throw new Error('Invalid frame');
+  const command = commandSchema.parse(JSON.parse(text));
+  if (command.type !== 'schedule.apply' && input.length > MAX_BYTES) throw new Error('Invalid frame');
+  return command;
+}
+
 function handle(
   socket: Socket,
   nodes: NodeRepository,
@@ -52,21 +62,23 @@ function handle(
   let oversized = false;
   socket.on('error', () => undefined);
   socket.on('data', (data: Buffer) => {
-    if (input.length + data.length > MAX_BYTES) oversized = true;
+    if (input.length + data.length > MAX_REQUEST_BYTES) oversized = true;
     else input = Buffer.concat([input, data]);
   });
   socket.on('end', () => {
     void (async () => {
       let response: unknown = { ok: false, error: 'Invalid command' };
       try {
-        const text = input.toString('utf8');
-        if (oversized || !text.endsWith('\n') || text.indexOf('\n') !== text.length - 1)
-          throw new Error('Invalid frame');
-        const command = commandSchema.parse(JSON.parse(text));
-        response =
-          command.type === 'scene.apply' || command.type === 'scene.stage'
-            ? await executeSceneCommand(command, scenes)
-            : await executeCommand(command, nodes, closeSession);
+        const command = decodeCommand(input, oversized);
+        if (command.type === 'schedule.apply') {
+          if (!scenes) throw new Error('Scene service unavailable');
+          response = { ok: true, ...(await applySchedule(command.json, nodes, scenes)) };
+        } else {
+          response =
+            command.type === 'scene.apply' || command.type === 'scene.stage'
+              ? await executeSceneCommand(command, scenes)
+              : await executeCommand(command, nodes, closeSession);
+        }
       } catch (error) {
         if (error instanceof DisplayUnavailable) response = { ok: false, error: 'Display unavailable' };
         if (error instanceof WeatherConfigurationError || error instanceof YoutubeConfigurationError)
