@@ -2,12 +2,13 @@ import { capabilityInstanceSchema } from '@teletron/protocol';
 import { z } from 'zod';
 import { scheduleConfigSchema } from './schedule-config.js';
 
-const scheduleVersionSchema = z.strictObject({
+export const scheduleVersionSchema = z.strictObject({
   id: z.uuid(),
   config: scheduleConfigSchema,
   actor: z.string().min(1),
   created_at: z.iso.datetime(),
 });
+export type ScheduleVersion = z.infer<typeof scheduleVersionSchema>;
 
 export const scheduleRecordSchema = z
   .strictObject({
@@ -24,3 +25,4 @@ export const scheduleRecordSchema = z
       (active_version_id === undefined || ids.has(active_version_id))
     );
   });
+export type ScheduleRecord = z.infer<typeof scheduleRecordSchema>;
