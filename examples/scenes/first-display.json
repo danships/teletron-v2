@@ -1,7 +1,7 @@
 {
   "target": "web",
   "theme": "dark",
-  "grid": { "rows": 1, "columns": 2, "gap": "small", "padding": "medium" },
+  "grid": { "rows": 1, "columns": 3, "gap": "small", "padding": "medium" },
   "modules": [
     {
       "id": "clock",
@@ -40,6 +40,34 @@
             "size": "medium",
             "weight": "regular",
             "tone": "muted"
+          }
+        ]
+      }
+    },
+    {
+      "id": "followers",
+      "mode": "data",
+      "source": "youtube.followers",
+      "placement": { "row": 1, "column": 3, "rowSpan": 1, "columnSpan": 1 },
+      "component": {
+        "type": "stack",
+        "direction": "column",
+        "alignment": "start",
+        "gap": "small",
+        "children": [
+          {
+            "type": "text",
+            "value": { "type": "literal", "value": "YouTube subscribers (rounded)" },
+            "size": "small",
+            "weight": "regular",
+            "tone": "muted"
+          },
+          {
+            "type": "big-number",
+            "value": { "type": "data", "path": "count" },
+            "size": "large",
+            "weight": "bold",
+            "tone": "accent"
           }
         ]
       }

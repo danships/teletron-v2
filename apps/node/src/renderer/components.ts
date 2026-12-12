@@ -13,7 +13,7 @@ const icons: Record<string, string> = {
   people: '♟',
 };
 
-function resolve(value: LeafValue, data: unknown): string {
+function resolve(value: LeafValue, data: unknown): string | number {
   if (value.type === 'literal') return String(value.value);
   if (value.type === 'clock') {
     const now = new Date();
@@ -25,7 +25,7 @@ function resolve(value: LeafValue, data: unknown): string {
     if (typeof result !== 'object' || result === null || !Object.hasOwn(result, part)) return 'Unavailable';
     result = (result as Record<string, unknown>)[part];
   }
-  return typeof result === 'string' || typeof result === 'number' ? String(result) : 'Unavailable';
+  return typeof result === 'string' || typeof result === 'number' ? result : 'Unavailable';
 }
 
 export function renderComponent(
@@ -45,7 +45,11 @@ export function renderComponent(
       ? 'icon'
       : `${component.type} size-${component.size} weight-${component.weight} tone-${component.tone}`;
   const update = () => {
-    const value = resolve(component.value, data);
+    const resolved = resolve(component.value, data);
+    const value =
+      component.type === 'big-number' && typeof resolved === 'number' && Number.isSafeInteger(resolved)
+        ? resolved.toLocaleString()
+        : String(resolved);
     element.textContent =
       component.type === 'icon' && value !== 'Unavailable'
         ? ((Object.hasOwn(icons, value) ? icons[value] : icons['weather-unknown']) ?? '')

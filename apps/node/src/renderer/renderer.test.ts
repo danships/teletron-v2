@@ -62,7 +62,7 @@ describe('renderer acceptance', () => {
     vi.useRealTimers();
   });
 
-  it('renders the three module layout and preserves data across connectivity changes', () => {
+  it('AT-Y06: renders the rounded follower label and formats the subscriber count', () => {
     const root = new Window().document.createElement('main');
     const state = createRenderState();
     const full = sceneSchema.parse({
@@ -121,7 +121,8 @@ describe('renderer acceptance', () => {
     let stop = renderScene(root as unknown as HTMLElement, state.current());
     expect(root.querySelector('.column-2')?.textContent).toBe('19');
     expect(root.querySelector('.column-1')?.textContent).toMatch(/\d\d:\d\d/);
-    expect(root.querySelector('.column-3')?.textContent).toBe('Rounded followers123000');
+    expect(root.querySelector('.column-3 .text')?.textContent).toBe('Rounded followers');
+    expect(root.querySelector('.column-3 .big-number')?.textContent).toBe((123_000).toLocaleString());
     state.ready(false);
     stop();
     stop = renderScene(root as unknown as HTMLElement, state.current());

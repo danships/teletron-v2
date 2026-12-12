@@ -4,8 +4,10 @@ import { createSessionServer } from './sessions/websocket-server.js';
 import { createDatabase } from './db/database.js';
 import { parseControlSocket } from './config/control.js';
 import { startControlServer } from './control/control-server.js';
-import { WeatherConfigurationError, weatherConfiguration } from './config/weather.js';
-import { openMeteoSource } from './sources/open-meteo-adapter.js';
+import { configureSources } from './config/sources.js';
+import { WeatherConfigurationError } from './config/weather.js';
+import { YoutubeConfigurationError } from './config/youtube.js';
+import type { SourceDefinition } from './sources/source-types.js';
 
 async function main() {
   const previewSqlite = process.argv.includes('--preview-sqlite');
@@ -13,9 +15,7 @@ async function main() {
   const path = await parseControlSocket(process.env['HUB_CONTROL_SOCKET']);
   const database = await createDatabase(process.env['DATABASE_URL'], previewSqlite);
   try {
-    const weather = weatherConfiguration(process.env);
-    if (!weather.coordinates) await database.scenes.configureValidation(weather.validateScene);
-    const sources = weather.coordinates ? [openMeteoSource(weather.coordinates)] : [];
+    const sources = await configureSources(database.scenes, process.env);
     await startHub(database, path, port, { previewSqlite, sources });
   } catch (error) {
     await database.close();
@@ -27,7 +27,7 @@ async function startHub(
   database: Awaited<ReturnType<typeof createDatabase>>,
   path: string,
   port: number,
-  options: { previewSqlite: boolean; sources: ReturnType<typeof openMeteoSource>[] }
+  options: { previewSqlite: boolean; sources: SourceDefinition[] }
 ) {
   const sessions = createSessionServer(database.nodes, { scenes: database.scenes, sources: options.sources });
   try {
@@ -54,7 +54,11 @@ async function startHub(
   }
 }
 await main().catch((error: unknown) => {
-  console.error(error instanceof WeatherConfigurationError ? error.message : 'Hub startup failed');
+  console.error(
+    error instanceof WeatherConfigurationError || error instanceof YoutubeConfigurationError
+      ? error.message
+      : 'Hub startup failed'
+  );
   process.exitCode = 1;
 });
 export { createDatabase } from './db/database.js';

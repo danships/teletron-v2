@@ -28,6 +28,18 @@ jobs:
 
   ci:
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: teletron-ci-fixture
+          MYSQL_DATABASE: teletron_test
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysqladmin ping --host=127.0.0.1"
+          --health-interval=5s
+          --health-retries=12
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -61,3 +73,8 @@ jobs:
 
       - name: Test
         run: pnpm exec vitest run
+
+      - name: Wall display acceptance
+        env:
+          DATABASE_URL: mysql://root:teletron-ci-fixture@127.0.0.1:${{ job.services.mysql.ports[3306] }}/teletron_test
+        run: pnpm exec vitest run --config apps/hub/integration/vitest.config.ts integration/first-display.test.ts

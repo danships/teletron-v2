@@ -74,6 +74,7 @@ This folder holds the architecture decisions for Teletron. The source for ADR-00
 | [ADR-058](0058-persist-display-receive-limits.md)                               | Persist display receive limits                                                  | Proposed                     |
 | [ADR-059](0059-reuse-the-display-node-for-pr-previews.md)                       | Reuse the display node for PR previews                                          | Proposed                     |
 | [ADR-060](0060-map-open-meteo-with-the-shared-source-runner.md)                 | Map Open-Meteo with the shared source runner                                    | Proposed                     |
+| [ADR-061](0061-map-youtube-with-the-shared-source-runner.md)                    | Map YouTube with the shared source runner                                       | Proposed                     |
 
 ## Deferred
 
