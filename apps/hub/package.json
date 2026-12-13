@@ -7,7 +7,7 @@
     "node": "24.x"
   },
   "scripts": {
-    "dev": "tsx watch --include \"src/scheduling/cel-*.ts\" --env-file-if-exists=../../.env dev.mjs",
+    "dev": "tsx watch --include \"src/**/*.ts\" --env-file-if-exists=../../.env dev.mjs",
     "start": "node --env-file-if-exists=../../.env dist/index.js",
     "node-cli": "node --env-file-if-exists=../../.env dist/node-cli.js",
     "scene-cli": "node --env-file-if-exists=../../.env dist/scene-cli.js",

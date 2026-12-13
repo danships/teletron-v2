@@ -19,7 +19,11 @@ async function setup() {
   const clock = await f.scenes.stage('clock', f.node.node_id, 'hdmi', scene);
   const config = scheduleFixture();
   const address = 'pi/hdmi';
-  Object.assign(config.playlists[0]!.entries[0]!, { scene: clock, condition: 'weatherTemperatureC >= 10.0' });
+  Object.assign(config.playlists[0]!.entries[0]!, {
+    scene: clock,
+    condition: 'weatherTemperatureC >= 10.0',
+    duration: { kind: 'expression', expression: '1500', minMs: 1000, maxMs: 3000 },
+  });
   config.windows = [{ ...config.windows[0]!, weekdays: [...weekdays], start: '00:00', end: '24:00' }];
   const json = JSON.stringify({ ...config, address, timeZone: 'UTC', fallback: forecast });
   await applySchedule(json, f.nodes, f.scenes);
