@@ -47,13 +47,14 @@ export class ScheduleActivation {
     private readonly nodes: NodeRepository,
     private readonly scenes: SceneRepository,
     private readonly registry: SessionRegistry,
-    private readonly expressions: { sources: SourceRunner; log: Log }
+    private readonly expressions?: { sources: SourceRunner; log: Log }
   ) {}
 
   private select(select: Selector, cursor?: Cursor) {
-    const { sources, log } = this.expressions;
-    const inputs = (now: number) => sources.expressionInputs(now);
-    return select.cached(cursor, inputs, (category) => log({ event: 'schedule.expression', category }));
+    const inputs = (now: number) => this.expressions?.sources.expressionInputs(now) ?? {};
+    return select.cached(cursor, inputs, (category) =>
+      this.expressions?.log({ event: 'schedule.expression', category })
+    );
   }
 
   enable(address: string) {
