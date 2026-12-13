@@ -4,10 +4,12 @@ import { retainVersions } from '../db/version-retention.js';
 import type { NodeRepository } from '../nodes/node-repository.js';
 import type { SceneRepository } from '../scenes/scene-repository.js';
 import { parseScheduleConfigJson } from './schedule-config.js';
+import { expressionWorker } from './expression-worker.js';
 
 export async function applySchedule(json: string, nodes: NodeRepository, scenes: SceneRepository) {
   const config = parseScheduleConfigJson(Buffer.from(json));
   return nodes.run(async () => {
+    await expressionWorker.validate(config);
     const { node, instance } = await scenes.validateScheduleTarget(config);
     const schedules = node.schedules ?? [];
     const previous = schedules.find((item) => item.instance === instance);

@@ -50,14 +50,39 @@ export const fixedDurationSchema = z
   });
 export type FixedDuration = z.infer<typeof fixedDurationSchema>;
 
+export const expressionSchema = z
+  .string()
+  .min(1)
+  .refine((source) => Buffer.byteLength(source) <= 256);
+export type Expression = z.infer<typeof expressionSchema>;
+export const expressionDurationSchema = z
+  .strictObject({
+    kind: z.literal('expression'),
+    expression: expressionSchema,
+    minMs: positiveMilliseconds,
+    maxMs: positiveMilliseconds,
+  })
+  .refine(({ minMs, maxMs }) => minMs <= maxMs, 'Expression duration bounds are reversed');
+export type ExpressionDuration = z.infer<typeof expressionDurationSchema>;
+
+const playlistEntry = z.strictObject({
+  scene: scheduleSceneReferenceSchema,
+  condition: expressionSchema.optional(),
+  duration: z.discriminatedUnion('kind', [fixedDurationSchema, expressionDurationSchema]),
+});
 export const schedulePlaylistSchema = z.strictObject({
   name: nameSchema,
-  entries: z
-    .array(z.strictObject({ scene: scheduleSceneReferenceSchema, duration: fixedDurationSchema }))
-    .min(1)
-    .max(maxPlaylistEntries),
+  entries: z.array(playlistEntry).min(1).max(maxPlaylistEntries),
 });
 export type SchedulePlaylist = z.infer<typeof schedulePlaylistSchema>;
+export type PlaylistEntry = SchedulePlaylist['entries'][number];
+
+export const entryExpressions = ({ condition, duration }: PlaylistEntry) =>
+  [condition, duration.kind === 'expression' ? duration.expression : undefined].filter(
+    (source) => source !== undefined
+  );
+export const scheduleExpressions = ({ playlists }: { playlists: SchedulePlaylist[] }) =>
+  playlists.flatMap(({ entries }) => entries.flatMap((entry) => entryExpressions(entry)));
 
 export const scheduleWindowSchema = z
   .strictObject({
@@ -99,6 +124,7 @@ export const scheduleConfigSchema = z
     playlists: z.array(schedulePlaylistSchema).refine(uniqueNames, 'Playlist names must be unique'),
     windows: z.array(scheduleWindowSchema).max(maxWindows).refine(uniqueNames, 'Window names must be unique'),
   })
+  .refine((config) => scheduleExpressions(config).length <= 512, 'Schedule exceeds 512 expressions')
   .refine(
     ({ playlists, windows }) => {
       const names = new Set(playlists.map(({ name }) => name));

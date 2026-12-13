@@ -16,7 +16,7 @@ export function createSessionServer(
   const generation = randomUUID();
   const sources = new SourceRunner(generation, options.sources ?? [], log);
   const registry = new SessionRegistry(log, sources);
-  const schedules = options.scenes && new ScheduleActivation(nodes, options.scenes, registry);
+  const schedules = options.scenes && new ScheduleActivation(nodes, options.scenes, registry, { sources, log });
   options.scenes?.onAssignment(
     (nodeId, _address, body) => registry.publishScene(nodeId, body),
     (nodeId, address) => registry.closeDisplay(nodeId, address),
