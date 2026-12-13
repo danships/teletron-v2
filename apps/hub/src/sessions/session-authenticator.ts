@@ -41,7 +41,6 @@ export async function authenticate(input: string, context: Connection) {
       context.close(4001);
       return;
     }
-    const capabilities = classifyManifestGrants(body.manifest, token.grants, node.name);
     const displayGrants = token.grants.filter((grant) => grant.type === 'display:web');
     const displayAddresses = classifyManifestGrants(body.manifest, displayGrants, node.name).granted;
     const instances = displayAddresses.map((address) => address.slice(node.name.length + 1));
@@ -62,6 +61,7 @@ export async function authenticate(input: string, context: Connection) {
       close: context.close,
       send: context.send,
       maxJsonBytes,
+      protocol: protocol.value,
     };
     context.session = session;
     context.limit = maxJsonBytes;
@@ -79,7 +79,7 @@ export async function authenticate(input: string, context: Connection) {
         maxJsonBytes,
         maxBinaryBytes: Math.min(65_536, body.manifest.limits.maxBinaryBytes),
       },
-      capabilities,
+      capabilities: classifyManifestGrants(body.manifest, token.grants, node.name),
     };
     context.send(envelope('welcome', welcome, hello.id));
     await reconcileAndReplay(context, session, node, body.resume);
@@ -98,7 +98,7 @@ async function replay(context: Connection, session: Session, node: NodeRecord, r
   for (const scene of visible)
     sendScene(
       context.send,
-      { limit: context.limit, resume: singleDisplayResume },
+      { limit: context.limit, protocol: session.protocol, resume: singleDisplayResume },
       scene,
       context.sources.snapshots(scene)
     );

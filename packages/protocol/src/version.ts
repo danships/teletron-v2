@@ -3,8 +3,12 @@ import { z } from 'zod';
 import { parseFailure, type ParseResult } from './errors.js';
 
 export const PROTOCOL_MAJOR = 1;
-export const PROTOCOL_MINOR = 0;
-export const PROTOCOL_VERSION = '1.0' as const;
+export const PROTOCOL_MINOR = 1;
+export const PROTOCOL_VERSION = '1.1' as const;
+
+export function supportsSceneCompletion(protocol: string | undefined) {
+  return protocol === '1.1';
+}
 
 export const protocolVersionSchema = z
   .string()

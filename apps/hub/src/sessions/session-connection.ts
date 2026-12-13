@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { RawData, WebSocket } from 'ws';
 import { authenticate, type Connection } from './session-authenticator.js';
+import type { Session } from './session-registry.js';
 import { ControlQueue } from './control-queue.js';
 import { heartbeat } from './heartbeat.js';
 import { errorFrame, inputError, route } from './message-router.js';
@@ -67,25 +68,10 @@ function handle(data: RawData, binary: boolean, state: Connection) {
     return;
   }
   if (state.session) {
-    route(input, state.session, state.send, (address, id) => {
-      const pending = pendingResync.get(state) ?? new Set<string>();
-      pendingResync.set(state, pending);
-      if (pending.has(address)) return;
-      pending.add(address);
-      void state.nodes
-        .run(async () => {
-          if (state.closed) return;
-          const nodes = await state.nodes.read();
-          const node = nodes.find((item) => item.node_id === state.session?.nodeId);
-          if (state.closed || !node || !state.scenes) return;
-          const scene = await state.scenes.assigned(node, address);
-          if (state.closed) return;
-          if (scene) sendScene(state.send, { limit: state.limit }, scene, state.sources.snapshots(scene));
-          else state.send(errorFrame('NOT_FOUND', id));
-          if (!state.closed) state.scenes.markDeliveryReconciled(address);
-        })
-        .catch(() => state.close(4008))
-        .finally(() => pending.delete(address));
+    const session = state.session;
+    route(input, session, state.send, {
+      resync: (address, id) => resync(state, session, address, id),
+      sceneDone: (body) => state.registry.sceneDone(session, body),
     });
     return;
   }
@@ -100,4 +86,30 @@ function handle(data: RawData, binary: boolean, state: Connection) {
     state.send(inputError('UNAUTHORIZED', input));
     state.close(4002);
   });
+}
+function resync(state: Connection, session: Session, address: string, id: string) {
+  const pending = pendingResync.get(state) ?? new Set<string>();
+  pendingResync.set(state, pending);
+  if (pending.has(address)) return;
+  pending.add(address);
+  void state.nodes
+    .run(async () => {
+      if (state.closed) return;
+      const nodes = await state.nodes.read();
+      const node = nodes.find((item) => item.node_id === session.nodeId);
+      if (state.closed || !node || !state.scenes) return;
+      const scene = await state.scenes.assigned(node, address);
+      if (state.closed) return;
+      if (scene)
+        sendScene(
+          state.send,
+          { limit: state.limit, protocol: session.protocol },
+          scene,
+          state.sources.snapshots(scene)
+        );
+      else state.send(errorFrame('NOT_FOUND', id));
+      if (!state.closed) state.scenes.markDeliveryReconciled(address);
+    })
+    .catch(() => state.close(4008))
+    .finally(() => pending.delete(address));
 }

@@ -1,4 +1,5 @@
-import type { DisplaySceneSetBody } from '@teletron/protocol';
+import type { DisplaySceneDoneBody, DisplaySceneSetBody } from '@teletron/protocol';
+import { supportsSceneCompletion } from '@teletron/protocol';
 import type { SourceRunner } from '../sources/source-runner.js';
 import { envelope } from './envelope.js';
 import { sendScene } from './scene-frames.js';
@@ -9,15 +10,18 @@ export type Session = {
   displayAddresses: string[];
   close: (code: number) => void;
   maxJsonBytes: number;
+  protocol: string;
   send: (message: unknown) => void;
 };
 export type Log = (entry: Record<string, string | number>) => void;
+export type SceneDoneHandler = (session: Session, body: DisplaySceneDoneBody) => void;
 export class SessionRegistry {
   private readonly sessions = new Map<string, Session>();
   private readonly readySessions = new Set<string>();
   constructor(
     private readonly log: Log,
-    private readonly sources?: SourceRunner
+    private readonly sources?: SourceRunner,
+    private readonly onSceneDone?: SceneDoneHandler
   ) {}
   current(tokenId: string) {
     return this.sessions.get(tokenId);
@@ -47,6 +51,17 @@ export class SessionRegistry {
         session.nodeId === nodeId && session.displayAddresses.includes(address) && this.readySessions.has(session.id)
     );
   }
+  sceneDone(session: Session, body: DisplaySceneDoneBody) {
+    if (
+      this.current(session.tokenId) !== session ||
+      !this.readySessions.has(session.id) ||
+      !supportsSceneCompletion(session.protocol) ||
+      !session.displayAddresses.includes(body.address)
+    )
+      return false;
+    this.onSceneDone?.(session, body);
+    return true;
+  }
   publish(nodeId: string, address: string, message: unknown) {
     let queued = false;
     for (const session of this.sessions.values()) {
@@ -60,7 +75,12 @@ export class SessionRegistry {
     let queued = false;
     for (const session of this.sessions.values()) {
       if (session.nodeId !== nodeId || !session.displayAddresses.includes(scene.address)) continue;
-      sendScene(session.send, { limit: session.maxJsonBytes }, scene, this.sources?.snapshots(scene) ?? []);
+      sendScene(
+        session.send,
+        { limit: session.maxJsonBytes, protocol: session.protocol },
+        scene,
+        this.sources?.snapshots(scene) ?? []
+      );
       queued = true;
     }
     this.sceneChanged(nodeId, scene);
