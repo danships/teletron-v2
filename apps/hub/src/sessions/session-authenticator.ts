@@ -111,7 +111,7 @@ async function assignedScenes(context: Connection, session: Session, node: NodeR
   if (context.scenes)
     for (const address of session.displayAddresses) {
       const assigned = await context.scenes.assigned(node, address);
-      if (assigned) visible.push(assigned);
+      if (assigned) visible.push(context.schedules?.annotate(assigned) ?? assigned);
       if (context.closed) break;
       context.scenes.markDeliveryReconciled(address);
     }

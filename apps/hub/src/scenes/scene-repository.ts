@@ -5,7 +5,7 @@ import type { Repository } from 'supersave';
 import { retainVersions } from '../db/version-retention.js';
 import type { NodeRecord } from '../nodes/node-record.js';
 import type { NodeRepository } from '../nodes/node-repository.js';
-import { schedulePins, type ScheduleConfig, type ScheduleSceneReference } from '../scheduling/schedule-config.js';
+import { schedulePins, type ScheduleConfig } from '../scheduling/schedule-config.js';
 import { sceneRecordSchema, type SceneRecord } from './scene-record.js';
 export class DisplayUnavailable extends Error {}
 export class ScheduledDisplayConflict extends Error {}
@@ -168,12 +168,14 @@ export class SceneRepository {
     return { node, instance };
   }
 
-  async validatePins(node: NodeRecord, instance: string, pins: ScheduleSceneReference[]) {
+  async validatePins(node: NodeRecord, instance: string, pins: ReturnType<typeof schedulePins>) {
     const rows = await this.readScenes();
-    for (const { sceneId, versionId } of pins) {
+    for (const { sceneId, versionId, completionModuleId } of pins) {
       const { spec } = this.resolveVersion(rows, sceneId, versionId);
+      if (completionModuleId && !spec.modules.some(({ id, mode }) => id === completionModuleId && mode === 'local'))
+        throw new Error('Completion module must reference a local module in the pinned scene');
       this.validateScene(spec);
-      this.validateFrame(node, instance, spec);
+      this.validateFrame(node, instance, spec, completionModuleId);
     }
   }
 
@@ -185,13 +187,13 @@ export class SceneRepository {
     }
   }
 
-  private validateFrame(node: NodeRecord, instance: string, spec: Scene) {
+  private validateFrame(node: NodeRecord, instance: string, spec: Scene, completionModuleId?: string) {
     const frame = {
       v: 1,
       type: 'display.scene.set',
       id: '00000000-0000-4000-8000-000000000000',
       ts: Number.MAX_SAFE_INTEGER,
-      body: { address: `${node.name}/${instance}`, sceneRev: Number.MAX_SAFE_INTEGER, scene: spec },
+      body: { address: `${node.name}/${instance}`, sceneRev: Number.MAX_SAFE_INTEGER, scene: spec, completionModuleId },
     };
     const bytes = Buffer.byteLength(JSON.stringify(frame));
     const lastReported = node.display_limits?.find((limit) => limit.instance === instance)?.max_json_bytes;

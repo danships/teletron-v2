@@ -19,14 +19,17 @@ type Selection = {
   nextIndex: number;
   windowDeadlineMs: number | undefined;
   elapsedDeadlineMs: number | undefined;
+  completion?: { moduleId: string; earliestMs: number; signaled?: boolean };
 };
 
-function findFixed(entries: PlaylistEntry[], start: number, eligible: (entry: PlaylistEntry) => boolean) {
+function findUnconditional(entries: PlaylistEntry[], start: number, eligible: (entry: PlaylistEntry) => boolean) {
   for (let offset = 0; offset < entries.length; offset++) {
     const index = (start + offset) % entries.length;
     const entry = entries[index]!;
-    if (entry.condition === undefined && entry.duration.kind === 'fixed' && eligible(entry))
-      return { index, durationMs: entry.duration.durationMs };
+    if (entry.condition !== undefined || !eligible(entry)) continue;
+    const { duration } = entry;
+    if (duration.kind === 'fixed') return { index, durationMs: duration.durationMs };
+    if (duration.kind === 'done') return { index, durationMs: duration.maxMs };
   }
   return undefined;
 }
@@ -49,6 +52,41 @@ function withDelay(selection: Selection, { wallTimeMs, elapsedMs }: ClockReading
   return { ...selection, delayMs: Number.isFinite(delay) ? delay : undefined };
 }
 
+function selectedCompletion(entry: PlaylistEntry | undefined, elapsedMs: number) {
+  const duration = entry?.duration;
+  if (duration?.kind === 'done')
+    return { completion: { moduleId: duration.moduleId, earliestMs: elapsedMs + duration.minMs } };
+  return {};
+}
+
+function finishSelection(
+  {
+    entries,
+    start,
+    fallback,
+    windowName,
+    windowDeadlineMs,
+    now,
+  }: {
+    entries: PlaylistEntry[];
+    start: number;
+    fallback: ScheduleSceneReference;
+    windowName: string | undefined;
+    windowDeadlineMs: number | undefined;
+    now: ClockReading;
+  },
+  picked: PickedEntry | undefined,
+  at = now,
+  retryMs = fallbackRetryMs
+) {
+  const entry = picked && entries[picked.index];
+  const scene = entry?.scene ?? fallback;
+  const nextIndex = picked ? (picked.index + 1) % entries.length : start;
+  const elapsedDeadlineMs = windowName ? at.elapsedMs + (picked?.durationMs ?? retryMs) : undefined;
+  const completion = selectedCompletion(entry, at.elapsedMs);
+  return withDelay({ scene, windowName, nextIndex, windowDeadlineMs, elapsedDeadlineMs, ...completion }, at);
+}
+
 /** Use one selector per config. The elapsed clock must be monotonic. */
 export function createPlaylistSelector(
   input: unknown,
@@ -69,24 +107,18 @@ export function createPlaylistSelector(
 
     const start = current?.nextIndex ?? 0;
     const entries = window ? playlists.get(window.playlist)! : [];
+    const selection = { now, windowDeadlineMs, entries, start };
     return {
-      now,
-      windowDeadlineMs,
-      entries,
-      start,
-      finish(picked: PickedEntry | undefined, at = now, retryMs = fallbackRetryMs) {
-        const scene = picked ? entries[picked.index]!.scene : config.fallback;
-        const nextIndex = picked ? (picked.index + 1) % entries.length : start;
-        const elapsedDeadlineMs = window ? at.elapsedMs + (picked?.durationMs ?? retryMs) : undefined;
-        return withDelay({ scene, windowName, nextIndex, windowDeadlineMs, elapsedDeadlineMs }, at);
-      },
+      ...selection,
+      finish: finishSelection.bind(undefined, { ...selection, fallback: config.fallback, windowName }),
     };
   }
 
   function select(previous?: Selection, retryMs?: number) {
     const next = prepare(previous);
     return (
-      next.held ?? next.finish(retryMs ? undefined : findFixed(next.entries, next.start, eligible), next.now, retryMs)
+      next.held ??
+      next.finish(retryMs ? undefined : findUnconditional(next.entries, next.start, eligible), next.now, retryMs)
     );
   }
 
@@ -100,12 +132,15 @@ export function createPlaylistSelector(
     if (next.held) return next.held;
     const { entries, start, now, windowDeadlineMs } = next;
     if (!entries.some((entry) => entryExpressions(entry).length > 0))
-      return next.finish(findFixed(entries, start, eligible));
+      return next.finish(findUnconditional(entries, start, eligible));
     const result = await expressionWorker.scan({ entries, start, inputs: inputs(now.wallTimeMs) });
     const at = readClock();
     if (calendar.nextBoundary(at.wallTimeMs) !== windowDeadlineMs)
       return retried ? select(previous, 1) : cached(previous, inputs, failure, true);
-    const outcome = result ?? { picked: findFixed(entries, start, eligible), failures: ['evaluation_limit' as const] };
+    const outcome = result ?? {
+      picked: findUnconditional(entries, start, eligible),
+      failures: ['evaluation_limit' as const],
+    };
     for (const reason of outcome.failures ?? []) failure(reason);
     return next.finish(outcome.picked, at);
   }

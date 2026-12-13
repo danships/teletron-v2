@@ -51,6 +51,7 @@ function entryDuration(entry: PlaylistEntry, inputs: ExpressionInputs, failures:
   }
   const { duration } = entry;
   if (duration.kind === 'fixed') return duration.durationMs;
+  if (duration.kind === 'done') return duration.maxMs;
   const value = evaluate(duration.expression, inputs, failures);
   const delay = milliseconds(value, duration.minMs, duration.maxMs);
   if (delay === undefined && value !== undefined) failures.add('invalid_result');

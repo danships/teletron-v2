@@ -104,7 +104,7 @@ function resync(state: Connection, session: Session, address: string, id: string
         sendScene(
           state.send,
           { limit: state.limit, protocol: session.protocol },
-          scene,
+          state.schedules?.annotate(scene) ?? scene,
           state.sources.snapshots(scene)
         );
       else state.send(errorFrame('NOT_FOUND', id));
