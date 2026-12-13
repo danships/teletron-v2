@@ -1,4 +1,4 @@
-import { createServer, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import type { createRenderState, RenderState } from './render-state.js';
@@ -17,7 +17,38 @@ const css =
 
 type RenderStore = ReturnType<typeof createRenderState>;
 
-export async function startRendererServer(port: number, state: RenderStore, host = '127.0.0.1') {
+function serveAsset(url: string | undefined, response: ServerResponse) {
+  if (url === '/') return void response.writeHead(200, { 'Content-Type': 'text/html' }).end(shell);
+  if (url === '/renderer.css') return void response.writeHead(200, { 'Content-Type': 'text/css' }).end(css);
+  if (!['/browser.js', '/scene-renderer.js', '/components.js'].includes(url ?? ''))
+    return void response.writeHead(404).end();
+  const file = new URL(import.meta.url.endsWith('.ts') ? `../../dist/renderer${url}` : `.${url}`, import.meta.url);
+  void readFile(file)
+    .then((content) => response.writeHead(200, { 'Content-Type': 'text/javascript' }).end(content))
+    .catch(() => response.writeHead(500).end());
+}
+
+function handleCompletion(
+  request: IncomingMessage,
+  response: ServerResponse,
+  host: string,
+  complete: (token: string) => boolean
+) {
+  if (request.headers.host !== host) response.writeHead(403).end();
+  else if (request.method === 'POST' && request.url === '/done') {
+    const token = request.headers['x-teletron-completion'];
+    const accepted = request.headers.origin === `http://${host}` && typeof token === 'string' && complete(token);
+    response.writeHead(accepted ? 204 : 403).end();
+  } else return false;
+  return true;
+}
+
+export async function startRendererServer(
+  port: number,
+  state: RenderStore,
+  host = '127.0.0.1',
+  complete?: (token: string) => boolean
+) {
   const clients = new Map<ServerResponse, { blocked: boolean; pending?: RenderState }>();
   const event = (value: RenderState) => `event: state\ndata: ${JSON.stringify(value)}\n\n`;
   const unsubscribe = state.subscribe((value) => {
@@ -27,11 +58,13 @@ export async function startRendererServer(port: number, state: RenderStore, host
     }
   });
   const server = createServer((request, response) => {
+    const localHost = new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}`).host;
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader(
       'Content-Security-Policy',
       "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'"
     );
+    if (complete && host === '127.0.0.1' && handleCompletion(request, response, localHost, complete)) return;
     if (request.method !== 'GET') return void response.writeHead(405).end();
     if (request.url === '/events') {
       response.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive' });
@@ -52,17 +85,7 @@ export async function startRendererServer(port: number, state: RenderStore, host
       });
       return;
     }
-    if (request.url === '/') return void response.writeHead(200, { 'Content-Type': 'text/html' }).end(shell);
-    if (request.url === '/renderer.css') return void response.writeHead(200, { 'Content-Type': 'text/css' }).end(css);
-    if (!['/browser.js', '/scene-renderer.js', '/components.js'].includes(request.url ?? ''))
-      return void response.writeHead(404).end();
-    const file = new URL(
-      import.meta.url.endsWith('.ts') ? `../../dist/renderer${request.url}` : `.${request.url}`,
-      import.meta.url
-    );
-    void readFile(file)
-      .then((content) => response.writeHead(200, { 'Content-Type': 'text/javascript' }).end(content))
-      .catch(() => response.writeHead(500).end());
+    serveAsset(request.url, response);
   });
   server.on('close', unsubscribe);
   await new Promise<void>((resolve, reject) => server.once('error', reject).listen(port, host, resolve));

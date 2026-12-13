@@ -65,9 +65,9 @@ class FakeHub extends EventTarget {
       capabilities: { granted: [address], rejected: [] },
     });
   }
-  scene(sceneRev: number) {
+  scene(sceneRev: number, completionModuleId?: string) {
     const initial = { ...snapshot(9), data: { temperature: 9, previous: true } };
-    this.frame('display.scene.set', { address, sceneRev, scene, data: [initial] });
+    this.frame('display.scene.set', { address, sceneRev, scene, data: [initial], completionModuleId });
   }
 }
 
@@ -180,24 +180,35 @@ it('AT-N01, AT-N08 and AT-N09 resume the private durable cache after an interrup
   expect(corrupt.hub.messages[0]).toMatchObject({ body: { resume: { sceneRev: null, dataRevisions: [] } } });
 });
 
-it('AT-R09 and AT-R08 publish cached state offline until the hub session is ready', async () => {
+it('AT-R09, AT-R08 and AT-SCH10 gate renderer completion on the current online scene', async () => {
   await seed(fixture(), 2);
   const f = fixture();
   stop = await startNode({ ...f.environment, NODE_RENDERER_PORT: '18083' }, { ...f.options, renderer: true });
-  const response = await fetch('http://127.0.0.1:18083/events');
-  if (!response.body) throw new Error('Missing stream');
-  const states = readStates(response.body);
+  const origin = 'http://127.0.0.1:18083';
+  const response = await fetch(`${origin}/events`);
+  const states = readStates(response.body!);
   const first = await nextState(states);
   expect(first).toMatchObject({ offline: true, display: { sceneRev: 2 } });
   expect(JSON.stringify(first)).not.toContain(token);
   f.hub.open();
-  f.hub.welcome();
-  f.hub.scene(3);
+  f.hub.welcome(generation, '1.1');
+  f.hub.scene(3, 'weather');
   expect(await nextState(states)).toMatchObject({ offline: true, display: { sceneRev: 3 } });
   f.hub.frame('session.ready');
-  expect(await nextState(states)).toMatchObject({ offline: false });
+  const ready = (await nextState(states)) as { offline: boolean; completion: { token: string } };
+  expect(ready.offline).toBe(false);
+  f.hub.scene(4, 'weather');
+  const replacement = (await nextState(states)) as typeof ready;
+  const post = (claim: string, from = origin) =>
+    fetch(`${origin}/done`, { method: 'POST', headers: { Origin: from, 'X-Teletron-Completion': claim } });
+  expect(await post(ready.completion.token)).toHaveProperty('status', 403);
+  expect(await post(replacement.completion.token, 'https://other.example')).toHaveProperty('status', 403);
+  expect(await post(replacement.completion.token)).toHaveProperty('status', 204);
+  expect(await post(replacement.completion.token)).toHaveProperty('status', 403);
+  const sent = f.hub.messages.findLast(({ type }) => type === 'display.scene.done');
+  expect(sent?.body).toEqual({ address, sceneRev: 4, moduleId: 'weather' });
   f.hub.close(4004);
-  expect(await nextState(states)).toMatchObject({ offline: true, display: { sceneRev: 3 } });
+  expect(await nextState(states)).toMatchObject({ offline: true, display: { sceneRev: 4 } });
   await states.return(undefined);
 });
 

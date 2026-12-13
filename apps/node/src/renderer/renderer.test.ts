@@ -44,6 +44,38 @@ const styles = ['small', 'medium', 'large', 'x-large', 'hero'].flatMap((size) =>
 );
 
 describe('renderer acceptance', () => {
+  it('AT-SCH10: the selected clock displays a countdown and cancels completion when replaced', () => {
+    vi.useFakeTimers();
+    try {
+      const root = new Window().document.createElement('main') as unknown as HTMLElement;
+      const display = { address: 'pi/hdmi', sceneRev: 1, scene: sceneSchema.parse(scene) };
+      const complete = vi.fn();
+      const state = {
+        type: 'complete' as const,
+        revision: 1,
+        display,
+        offline: false,
+        completion: { token: 'fixture', moduleId: 'clock' },
+      };
+      const deadlineMs = Date.now() + 5000;
+      const stop = renderScene(root, state, { deadlineMs, complete });
+      expect(root.querySelector('.column-1 output')?.textContent).toBe('5 s');
+      vi.advanceTimersByTime(2000);
+      stop();
+      const stopReplay = renderScene(root, state, { deadlineMs, complete });
+      expect(root.querySelector('.column-1 output')?.textContent).toBe('3 s');
+      vi.advanceTimersByTime(3000);
+      expect(complete).toHaveBeenCalledOnce();
+      stopReplay();
+      const stopReplaced = renderScene(root, state, { deadlineMs: Date.now() + 5000, complete });
+      stopReplaced();
+      vi.advanceTimersByTime(5000);
+      expect(complete).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('renders grid, unavailable data, and an offline clock that advances', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 0, 1, 12, 0, 0));

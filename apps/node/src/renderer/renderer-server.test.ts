@@ -47,3 +47,17 @@ it('binds loopback and sends complete current state before updates', async () =>
     server.close();
   }
 });
+
+it('AT-SCH10: disables completion when the renderer listens beyond loopback', async () => {
+  const server = await startRendererServer(0, createRenderState(), '0.0.0.0', () => true);
+  try {
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const response = await fetch(`${origin}/done`, {
+      method: 'POST',
+      headers: { Origin: origin, 'X-Teletron-Completion': 'fixture' },
+    });
+    expect(response.status).toBe(405);
+  } finally {
+    server.close();
+  }
+});

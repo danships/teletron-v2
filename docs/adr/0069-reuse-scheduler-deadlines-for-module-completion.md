@@ -22,6 +22,12 @@ latched minimum after a valid early signal. Bind the signal to the current
 ready session and delivery revision. Keep active completion deadlines in hub
 memory across node reconnects and reuse the saved assignment revision for replay.
 
+Reuse the Pi renderer's loopback HTTP server and existing web components. The
+selected local clock in the fixture displays a five-second countdown. Chromium
+returns an opaque token to the same loopback origin. The node only accepts the
+live token and derives the target, revision and module from its authenticated
+session. The wildcard listener used by the public preview disables completion.
+
 ## Consequences
 
 Timeout and module completion use the same transition. A process restart
