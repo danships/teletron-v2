@@ -135,8 +135,9 @@ describe('protocol errors', () => {
 });
 
 describe('protocol version negotiation', () => {
-  it('exports protocol version 1.0 from the package entry point', () => {
-    expect(PROTOCOL_VERSION).toBe('1.0');
+  it('AT-SCH09 exports protocol version 1.1 and can negotiate 1.0', () => {
+    expect(PROTOCOL_VERSION).toBe('1.1');
+    expect(negotiateProtocolVersion('1.0')).toEqual({ ok: true, value: '1.0' });
   });
 
   it('rejects a different major version', () => {
@@ -151,7 +152,7 @@ describe('protocol version negotiation', () => {
   });
 
   it('selects the lower supported minor for major version 1', () => {
-    expect(negotiateProtocolVersion('1.7')).toEqual({ ok: true, value: '1.0' });
+    expect(negotiateProtocolVersion('1.7')).toEqual({ ok: true, value: '1.1' });
   });
 
   it('rejects a malformed version', () => {

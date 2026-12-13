@@ -68,6 +68,7 @@ export {
   negotiateProtocolVersion,
   parseProtocolVersion,
   protocolVersionSchema,
+  supportsSceneCompletion,
   type ProtocolVersion,
 } from './version.js';
 
@@ -88,12 +89,14 @@ export {
   displayMessageSchema,
   displayMessageSchemas,
   displayResyncBodySchema,
+  displaySceneDoneBodySchema,
   displaySceneSetBodySchema,
   displayStateBodySchema,
   type DataRevision,
   type DisplayDataUpdateBody,
   type DisplayMessage,
   type DisplayResyncBody,
+  type DisplaySceneDoneBody,
   type DisplaySceneSetBody,
   type DisplayStateBody,
 } from './display-messages.js';

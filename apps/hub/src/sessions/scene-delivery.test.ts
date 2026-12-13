@@ -19,6 +19,7 @@ it('delivers an assignment only to the current session with the granted display 
     close: vi.fn(),
     send: vi.fn(),
     maxJsonBytes: 65_536,
+    protocol: '1.0',
   };
   registry.install(old);
   registry.install({ ...old, id: randomUUID(), send });

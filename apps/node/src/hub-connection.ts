@@ -3,8 +3,11 @@ import {
   buildCapabilityAddress,
   decodeJsonMessage,
   decodeSessionMessage,
+  negotiateProtocolVersion,
   PROTOCOL_MAJOR,
   PROTOCOL_VERSION,
+  supportsSceneCompletion,
+  type DisplaySceneDoneBody,
   type DisplaySceneSetBody,
   type ErrorCode,
   type HelloBody,
@@ -34,6 +37,7 @@ type Options = {
   random?: () => number;
   renderer?: boolean;
   rendererHost?: string;
+  registerSceneDone?: (done: (sceneRev: number, moduleId: string) => void) => void;
 };
 
 export async function startNode(environment: NodeJS.ProcessEnv, options: Options = {}) {
@@ -53,7 +57,7 @@ export async function startNode(environment: NodeJS.ProcessEnv, options: Options
       : await startRendererServer(config.NODE_RENDERER_PORT, render, options.rendererHost);
   const display = { address, cache, state: loaded ?? undefined };
   let retry: ReturnType<typeof setTimeout> | undefined;
-  let currentSocket: Socket | undefined;
+  let current: HubSession | undefined;
   let stopped = false;
 
   function connect() {
@@ -69,8 +73,7 @@ export async function startNode(environment: NodeJS.ProcessEnv, options: Options
       manifest: displayManifest(config.NODE_INSTANCE),
       resume: resumeState(display.state),
     };
-    currentSocket = socket(new URL('/ws', config.HUB_URL).href);
-    new HubSession(currentSocket, hello, display, {
+    current = new HubSession(socket(new URL('/ws', config.HUB_URL).href), hello, display, {
       ready: () => {
         policy.ready();
         status('ready');
@@ -90,11 +93,12 @@ export async function startNode(environment: NodeJS.ProcessEnv, options: Options
     });
   }
 
+  options.registerSceneDone?.((sceneRev, moduleId) => current?.sceneDone(sceneRev, moduleId));
   connect();
   return () => {
     stopped = true;
     clearTimeout(retry);
-    currentSocket?.close();
+    current?.close();
     renderer?.close();
   };
 }
@@ -109,6 +113,7 @@ type SessionHooks = {
 
 class HubSession {
   private welcome: WelcomeBody | undefined;
+  private completion: DisplaySceneDoneBody | undefined;
   private report: ReturnType<typeof setInterval> | undefined;
   private pending = Promise.resolve();
   private applied = false;
@@ -127,10 +132,27 @@ class HubSession {
       'close',
       (event) => {
         clearInterval(this.report);
+        this.report = undefined;
+        this.completion = undefined;
         if (event instanceof CloseEvent) this.hooks.closed(event.code, this.pending);
       },
       { once: true }
     );
+  }
+
+  close() {
+    this.socket.close();
+  }
+
+  sceneDone(sceneRev: number, moduleId: string) {
+    const completion = this.completion;
+    if (
+      this.report &&
+      completion?.sceneRev === sceneRev &&
+      completion.moduleId === moduleId &&
+      this.display.state?.sceneRev === sceneRev
+    )
+      this.send('display.scene.done', completion);
   }
 
   private send(type: string, body: unknown, reference?: string) {
@@ -190,7 +212,8 @@ class HubSession {
 
   private authenticate(welcome: WelcomeBody, hello: HelloBody) {
     if (this.welcome) return;
-    if (welcome.protocol !== PROTOCOL_VERSION) return this.socket.close(4001);
+    const compatible = negotiateProtocolVersion(welcome.protocol);
+    if (!compatible.ok || compatible.value !== welcome.protocol) return this.socket.close(4001);
     const matchingNode = welcome.nodeId === hello.nodeId && welcome.nodeName === hello.nodeName;
     if (!matchingNode || !welcome.capabilities.granted.includes(this.display.address)) return this.socket.close(4002);
     this.welcome = welcome;
@@ -202,7 +225,7 @@ class HubSession {
     if (!generation || message.body.address !== address) return;
     const next =
       message.type === 'display.scene.set'
-        ? applyScene(state, message.body, generation)
+        ? this.receiveScene(message.body, generation)
         : applyData(state, message.body, generation);
     if (next === 'resync') return this.send('display.resync', { address });
     if (!next) return;
@@ -211,5 +234,16 @@ class HubSession {
     this.hooks.changed();
     this.applied = true;
     this.ack();
+  }
+
+  private receiveScene(body: DisplaySceneSetBody, generation: string) {
+    const { completionModuleId, ...scene } = body;
+    const next = applyScene(this.display.state, scene, generation);
+    if (next || this.display.state?.sceneRev === body.sceneRev)
+      this.completion =
+        completionModuleId && supportsSceneCompletion(this.welcome?.protocol)
+          ? { address: body.address, sceneRev: body.sceneRev, moduleId: completionModuleId }
+          : undefined;
+    return next;
   }
 }

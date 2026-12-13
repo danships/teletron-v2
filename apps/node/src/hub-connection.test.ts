@@ -52,11 +52,11 @@ class FakeHub extends EventTarget {
     const data = JSON.stringify({ v: 1, id: randomUUID(), ts: Date.now(), type, body });
     this.dispatchEvent(new MessageEvent('message', { data }));
   }
-  welcome(epoch = generation) {
+  welcome(epoch = generation, protocol = '1.0') {
     this.frame('welcome', {
       nodeId,
       nodeName: 'pi',
-      protocol: '1.0',
+      protocol,
       sessionId: randomUUID(),
       generation: epoch,
       hubTime: 0,
@@ -97,7 +97,9 @@ function fixture() {
   };
   const status = vi.fn();
   const socket = vi.fn(() => hub);
-  return { hub, environment, socket, status, options: { socket, status, random: () => 0, renderer: false } };
+  const registerSceneDone = vi.fn<(done: (sceneRev: number, moduleId: string) => void) => void>();
+  const options = { socket, status, registerSceneDone, random: () => 0, renderer: false };
+  return { hub, environment, socket, status, registerSceneDone, options };
 }
 
 async function start(f: ReturnType<typeof fixture>) {
@@ -108,6 +110,33 @@ async function start(f: ReturnType<typeof fixture>) {
 const cachePath = () => path.join(directory, 'display-cache.json');
 const readCache = () => readFile(cachePath(), 'utf8');
 const states = (hub: FakeHub) => hub.messages.filter((message) => message.type === 'display.state');
+
+it.each(['1.0', '1.1'])('AT-SCH09 a 1.1 node uses a %s welcome for scene, resync and completion', async (protocol) => {
+  const f = fixture();
+  await start(f);
+  expect(f.hub.messages[0]).toMatchObject({ type: 'hello', body: { protocol: '1.1' } });
+  const done = f.registerSceneDone.mock.calls[0]?.[0];
+  if (!done) throw new Error('Missing local completion sender');
+  f.hub.welcome(generation, protocol);
+  f.hub.frame('display.data.update', { address, sceneRev: 3, ...snapshot(1) });
+  await vi.waitFor(() => expect(f.hub.messages[1]).toMatchObject({ type: 'display.resync', body: { address } }));
+  const completion = protocol === '1.1' ? { completionModuleId: 'weather' } : {};
+  f.hub.frame('display.scene.set', { address, sceneRev: 3, scene, ...completion });
+  await vi.waitFor(() => expect(states(f.hub)[0]).toMatchObject({ body: { sceneRev: 3, cached: false } }));
+  done(3, 'weather');
+  f.hub.frame('session.ready');
+  await vi.waitFor(() => expect(f.status).toHaveBeenCalledWith('ready'));
+  done(2, 'weather');
+  done(3, 'other');
+  done(3, 'weather');
+  stop?.();
+  done(3, 'weather');
+  const sent = f.hub.messages.filter((message) => message.type === 'display.scene.done');
+  expect(sent.map((message) => message.body)).toEqual(
+    protocol === '1.1' ? [{ address, sceneRev: 3, moduleId: 'weather' }] : []
+  );
+  expect(JSON.parse(await readCache()).state).toMatchObject({ address, sceneRev: 3, scene });
+});
 
 async function seed(f: ReturnType<typeof fixture>, revision: number) {
   await start(f);
