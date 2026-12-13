@@ -65,7 +65,7 @@ export const expressionDurationSchema = z
   .refine(({ minMs, maxMs }) => minMs <= maxMs, 'Expression duration bounds are reversed');
 export type ExpressionDuration = z.infer<typeof expressionDurationSchema>;
 
-const doneDurationSchema = z
+export const doneDurationSchema = z
   .strictObject({
     kind: z.literal('done'),
     moduleId: moduleIdSchema,
@@ -73,6 +73,7 @@ const doneDurationSchema = z
     maxMs: positiveMilliseconds,
   })
   .refine(({ minMs, maxMs }) => minMs <= maxMs, 'Completion duration bounds are reversed');
+export type DoneDuration = z.infer<typeof doneDurationSchema>;
 
 const playlistEntry = z.strictObject({
   scene: scheduleSceneReferenceSchema,
