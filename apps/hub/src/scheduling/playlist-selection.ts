@@ -1,5 +1,10 @@
 import { createScheduleCalendar } from './schedule-calendar.js';
-import { type PlaylistEntry, type ScheduleSceneReference, scheduleConfigSchema } from './schedule-config.js';
+import {
+  entryExpressions,
+  type PlaylistEntry,
+  type ScheduleSceneReference,
+  scheduleConfigSchema,
+} from './schedule-config.js';
 import type { ExpressionInputs } from '../sources/expression-inputs.js';
 import type { Failure, PickedEntry } from './cel-worker.js';
 import { expressionWorker } from './expression-worker.js';
@@ -69,41 +74,40 @@ export function createPlaylistSelector(
       windowDeadlineMs,
       entries,
       start,
-      finish: (picked: PickedEntry | undefined, at = now) =>
-        withDelay(
-          {
-            scene: picked ? entries[picked.index]!.scene : config.fallback,
-            windowName,
-            nextIndex: picked ? (picked.index + 1) % entries.length : start,
-            windowDeadlineMs,
-            elapsedDeadlineMs: window ? at.elapsedMs + (picked?.durationMs ?? fallbackRetryMs) : undefined,
-          },
-          at
-        ),
+      finish(picked: PickedEntry | undefined, at = now, retryMs = fallbackRetryMs) {
+        const scene = picked ? entries[picked.index]!.scene : config.fallback;
+        const nextIndex = picked ? (picked.index + 1) % entries.length : start;
+        const elapsedDeadlineMs = window ? at.elapsedMs + (picked?.durationMs ?? retryMs) : undefined;
+        return withDelay({ scene, windowName, nextIndex, windowDeadlineMs, elapsedDeadlineMs }, at);
+      },
     };
   }
 
-  function select(previous?: Selection) {
+  function select(previous?: Selection, retryMs?: number) {
     const next = prepare(previous);
-    return next.held ?? next.finish(findFixed(next.entries, next.start, eligible));
+    return (
+      next.held ?? next.finish(retryMs ? undefined : findFixed(next.entries, next.start, eligible), next.now, retryMs)
+    );
   }
 
   async function cached(
     previous: Selection | undefined,
     inputs: (now: number) => ExpressionInputs,
-    failure: (reason: Failure) => void = () => undefined
-  ) {
+    failure: (reason: Failure) => void = () => undefined,
+    retried = false
+  ): Promise<ReturnType<typeof select>> {
     const next = prepare(previous);
     if (next.held) return next.held;
     const { entries, start, now, windowDeadlineMs } = next;
-    if (!entries.some((entry) => entry.condition !== undefined || entry.duration.kind === 'expression'))
+    if (!entries.some((entry) => entryExpressions(entry).length > 0))
       return next.finish(findFixed(entries, start, eligible));
     const result = await expressionWorker.scan({ entries, start, inputs: inputs(now.wallTimeMs) });
     const at = readClock();
-    if (calendar.nextBoundary(at.wallTimeMs) !== windowDeadlineMs) return select(previous);
-    if (!result) failure('evaluation_limit');
-    for (const reason of result?.failures ?? []) failure(reason);
-    return next.finish(result ? result.picked : findFixed(entries, start, eligible), at);
+    if (calendar.nextBoundary(at.wallTimeMs) !== windowDeadlineMs)
+      return retried ? select(previous, 1) : cached(previous, inputs, failure, true);
+    const outcome = result ?? { picked: findFixed(entries, start, eligible), failures: ['evaluation_limit' as const] };
+    for (const reason of outcome.failures ?? []) failure(reason);
+    return next.finish(outcome.picked, at);
   }
 
   return Object.assign(select, { cached });

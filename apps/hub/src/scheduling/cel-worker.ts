@@ -10,33 +10,26 @@ export type Job = { kind: 'compile'; sources: string[] } | { kind: 'scan'; scan:
 export type Failure = 'unavailable_input' | 'invalid_result' | 'evaluation_failed' | 'evaluation_limit';
 export type Reply = { valid?: boolean; picked?: PickedEntry; failures?: Failure[] };
 
-const plans = new Map<string, ReturnType<typeof compileCel> | undefined>();
+const plans = new Map<string, ReturnType<typeof compileCel>>();
 
 function prepare(source: string) {
   let compiled = plans.get(source);
-  if (plans.has(source)) plans.delete(source);
-  else {
-    try {
-      compiled = compileCel(source);
-    } catch {
-      compiled = undefined;
-    }
+  try {
+    compiled ??= compileCel(source);
+  } catch {
+    return false;
   }
+  plans.delete(source);
   plans.set(source, compiled);
   if (plans.size > 512) plans.delete(plans.keys().next().value!);
-  return compiled !== undefined;
+  return true;
 }
 
 function evaluate(source: string, inputs: ExpressionInputs, failures: Set<Failure>) {
   const plan = plans.get(source);
-  if (!plan) {
-    failures.add('evaluation_failed');
-    return;
-  }
-  const value = plan(inputs);
-  if (value === undefined) failures.add('unavailable_input');
-  else if (isCelError(value)) failures.add('evaluation_failed');
-  else return value;
+  const value = plan?.(inputs);
+  if (value !== undefined && !isCelError(value)) return value;
+  failures.add(plan && value === undefined ? 'unavailable_input' : 'evaluation_failed');
   return undefined;
 }
 

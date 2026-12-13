@@ -8,6 +8,7 @@ import { schedulePins, type ScheduleSceneReference } from './schedule-config.js'
 
 type Selector = ReturnType<typeof createPlaylistSelector>;
 type Cursor = ReturnType<Selector>;
+type ChangeOptions = { current?: () => boolean; reportFailure?: boolean };
 const maxTimerDelay = 2_147_483_647;
 const clock = () => ({ wallTimeMs: Date.now(), elapsedMs: performance.now() });
 const scheduleFor = (node: NodeRecord, instance: string) => node.schedules?.find((item) => item.instance === instance);
@@ -50,11 +51,9 @@ export class ScheduleActivation {
   ) {}
 
   private select(select: Selector, cursor?: Cursor) {
-    return select.cached(
-      cursor,
-      (now) => this.expressions.sources.expressionInputs(now),
-      (category) => this.expressions.log({ event: 'schedule.expression', category })
-    );
+    const { sources, log } = this.expressions;
+    const inputs = (now: number) => sources.expressionInputs(now);
+    return select.cached(cursor, inputs, (category) => log({ event: 'schedule.expression', category }));
   }
 
   enable(address: string) {
@@ -72,14 +71,9 @@ export class ScheduleActivation {
       const cursor = await this.select(select);
       if (!active()) throw new Error('Schedule activation superseded');
       const next = effective(node, instance, cursor.scene, version.id);
-      return this.change(
-        next,
-        address,
-        () => {
-          if (session) this.arm(session, address, select, cursor);
-        },
-        { current: active }
-      );
+      return this.change(next, address, () => session && this.arm(session, address, select, cursor), {
+        current: active,
+      });
     });
   }
 
@@ -169,19 +163,14 @@ export class ScheduleActivation {
     this.timers.set(address, { session, timer });
   }
 
-  private async change(
-    next: NodeRecord,
-    address: string,
-    onCommit: () => void,
-    { current = () => true, reportFailure = true }: { current?: () => boolean; reportFailure?: boolean } = {}
-  ) {
+  private async change(next: NodeRecord, address: string, onCommit: () => void, options: ChangeOptions = {}) {
     const saved = await this.save(next, address);
-    if (current()) {
+    if (options.current?.() !== false) {
       if (saved.node) await this.scenes.publishAssigned(saved.node, address);
       else this.registry.closeDisplay(next.node_id, address);
       if (saved.committed) onCommit();
     }
-    if (saved.failure && (reportFailure || !saved.committed)) throw saved.failure.error;
+    if (saved.failure && (options.reportFailure !== false || !saved.committed)) throw saved.failure.error;
     return { address, revision: assignmentFor(next, address.slice(next.name.length + 1))!.revision };
   }
 

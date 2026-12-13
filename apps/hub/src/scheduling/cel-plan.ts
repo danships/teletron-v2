@@ -8,20 +8,21 @@ const operators = [
   new Set(['_+_', '_-_', '_*_', '_/_', '_%_', '_==_', '_!=_', '_<_', '_<=_', '_>_', '_>=_', '_&&_', '_||_']),
   new Set(['_?_:_']),
 ];
-const literalKinds = new Set<string | undefined>(['boolValue', 'int64Value', 'doubleValue']);
-const isAllowedOperator = (name: string, count: number) => operators[count - 1]?.has(name);
 type Ast = ReturnType<typeof parse>['expr'];
+type Literal = Extract<Ast['exprKind'], { case: 'constExpr' }>['value']['constantKind'];
+
+function isAllowedLiteral({ case: kind, value }: Literal) {
+  if (kind === 'int64Value') return value >= -9_223_372_036_854_775_808n && value <= 9_223_372_036_854_775_807n;
+  return kind === 'boolValue' || (kind === 'doubleValue' && Number.isFinite(value));
+}
 
 function admit({ exprKind: { case: kind, value } }: Ast, identifiers: Set<string>) {
-  if (kind === 'constExpr') {
-    const literal = value.constantKind;
-    if (literalKinds.has(literal.case) && (literal.case !== 'doubleValue' || Number.isFinite(literal.value))) return [];
-  }
+  if (kind === 'constExpr' && isAllowedLiteral(value.constantKind)) return [];
   if (kind === 'identExpr' && names.has(value.name)) {
     identifiers.add(value.name);
     return [];
   }
-  if (kind === 'callExpr' && !value.target && isAllowedOperator(value.function, value.args.length)) return value.args;
+  if (kind === 'callExpr' && !value.target && operators[value.args.length - 1]?.has(value.function)) return value.args;
   throw new Error('Unsupported expression');
 }
 

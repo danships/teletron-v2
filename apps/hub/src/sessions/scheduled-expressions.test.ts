@@ -19,25 +19,13 @@ async function setup() {
   const clock = await f.scenes.stage('clock', f.node.node_id, 'hdmi', scene);
   const config = scheduleFixture();
   const address = 'pi/hdmi';
-  const entries = [
-    {
-      scene: clock,
-      condition: 'weatherTemperatureC >= 10.0',
-      duration: { kind: 'expression', expression: '1500', minMs: 1000, maxMs: 3000 },
-    },
-  ];
-  const windows = [{ ...config.windows[0], weekdays, start: '00:00', end: '24:00' }];
-  await applySchedule(
-    JSON.stringify({ address, timeZone: 'UTC', fallback: forecast, windows, playlists: [{ name: 'clock', entries }] }),
-    f.nodes,
-    f.scenes
-  );
-  const socket = await f.connect();
-  const types: string[] = [];
-  socket.on('message', (raw) => types.push(JSON.parse(String(raw)).type));
-  socket.send(JSON.stringify(f.hello()));
-  await vi.waitFor(() => expect(types).toContain('session.ready'));
-  return { ...f, socket, types, clock, fetch, enable: () => f.schedules!.enable(address) };
+  Object.assign(config.playlists[0]!.entries[0]!, { scene: clock, condition: 'weatherTemperatureC >= 10.0' });
+  config.windows = [{ ...config.windows[0]!, weekdays: [...weekdays], start: '00:00', end: '24:00' }];
+  const json = JSON.stringify({ ...config, address, timeZone: 'UTC', fallback: forecast });
+  await applySchedule(json, f.nodes, f.scenes);
+  const socket = await f.login();
+  await vi.waitFor(() => expect(f.registry.readyDisplay(f.node.node_id, address)).toBeDefined());
+  return { ...f, socket, clock, fetch, enable: () => f.schedules!.enable(address) };
 }
 
 it('AT-SCH08 recovers on fallback retry after the visible forecast warms the cache', async () => {
@@ -47,7 +35,7 @@ it('AT-SCH08 recovers on fallback retry after the visible forecast warms the cac
   try {
     expect(f.fetch).not.toHaveBeenCalled();
     await f.enable();
-    await vi.waitFor(() => expect(f.types).toContain('display.data.update'));
+    await vi.waitFor(() => expect(f.sources.expressionInputs(Date.now()).weatherTemperatureC).toBe(12));
     const retry = timers.mock.calls.findLast(([, delay]) => delay === 5000)![0] as () => void;
     vi.advanceTimersByTime(5000);
     retry();
@@ -64,21 +52,14 @@ it('AT-SCH08 recovers on fallback retry after the visible forecast warms the cac
 
 it('AT-SCH08 discards an expression result after its display has disconnected', async () => {
   const f = await setup();
-  let enter!: () => void;
   let resolve!: (value: undefined) => void;
-  const entered = new Promise<void>((done) => {
-    enter = done;
-  });
   const result = new Promise<undefined>((done) => {
     resolve = done;
   });
-  const scan = vi.spyOn(expressionWorker, 'scan').mockImplementationOnce(() => {
-    enter();
-    return result;
-  });
+  const scan = vi.spyOn(expressionWorker, 'scan').mockReturnValueOnce(result);
   try {
     const enabled = expect(f.enable()).rejects.toThrow('Schedule activation superseded');
-    await entered;
+    await vi.waitFor(() => expect(scan).toHaveBeenCalledOnce());
     const closed = once(f.socket, 'close');
     f.socket.close();
     await closed;

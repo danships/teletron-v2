@@ -14,8 +14,7 @@ function cached(state: SourceState | undefined, now: number, limit: number) {
 }
 
 function temperature(value: unknown, key: 'current' | 'apparent') {
-  if (!value || typeof value !== 'object' || !(key in value)) return undefined;
-  const field: unknown = Reflect.get(value, key);
+  const field: unknown = value && typeof value === 'object' ? Reflect.get(value, key) : undefined;
   return typeof field === 'number' && Number.isFinite(field) ? field : undefined;
 }
 
