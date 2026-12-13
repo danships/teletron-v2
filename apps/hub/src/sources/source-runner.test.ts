@@ -86,6 +86,26 @@ it('AT-SR09: ignores a retired result after a new subscription', async () => {
   expect(f.send).toHaveBeenCalledTimes(1);
   expect(f.send.mock.calls[0]?.[0].data).toEqual({ value: 1 });
 });
+it('reuses one cached snapshot for repeated reads without restarting an unsubscribed source', async () => {
+  const f = fixture();
+  const visible = scene();
+
+  expect(f.runner.snapshots(visible)).toEqual([]);
+  expect(f.fetch).not.toHaveBeenCalled();
+
+  f.runner.set('a', visible, f.send);
+  await flush();
+  f.runner.remove('a');
+
+  const snapshots = f.runner.snapshots(visible);
+  expect(snapshots).toHaveLength(1);
+  expect(snapshots[0]?.data).toEqual({ value: 1 });
+  expect(f.runner.snapshots(visible)).toEqual(snapshots);
+  expect(f.runner.count('weather.home')).toBe(0);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(f.fetch).toHaveBeenCalledTimes(1);
+  expect(f.send).toHaveBeenCalledTimes(1);
+});
 it('aborts timed-out work, retries, and ignores the late result', async () => {
   const f = fixture();
   let resolve!: (value: SourceValue) => void;
