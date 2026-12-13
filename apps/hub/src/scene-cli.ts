@@ -29,7 +29,12 @@ async function main() {
   if (!parsed.success) throw new InputError('Invalid scene or command');
   const result = await sendControlCommand(await parseControlSocket(process.env['HUB_CONTROL_SOCKET']), parsed.data);
   if (!result.ok) {
-    const safeErrors = ['Display unavailable', weatherConfigurationMessage, youtubeConfigurationMessage];
+    const safeErrors = [
+      'Display unavailable',
+      'Display is scheduled',
+      weatherConfigurationMessage,
+      youtubeConfigurationMessage,
+    ];
     throw new InputError(safeErrors.includes(result.error) ? result.error : 'Scene command failed');
   }
   console.log(JSON.stringify(result));

@@ -7,6 +7,7 @@ import { attach } from './session-connection.js';
 import type { SceneRepository } from '../scenes/scene-repository.js';
 import { SourceRunner } from '../sources/source-runner.js';
 import type { SourceDefinition } from '../sources/source-types.js';
+import { ScheduleActivation } from '../scheduling/schedule-activation.js';
 export function createSessionServer(
   nodes: NodeRepository,
   options: { cleanup?: (id: string) => void; log?: Log; scenes?: SceneRepository; sources?: SourceDefinition[] } = {}
@@ -15,6 +16,7 @@ export function createSessionServer(
   const generation = randomUUID();
   const sources = new SourceRunner(generation, options.sources ?? [], log);
   const registry = new SessionRegistry(log, sources);
+  const schedules = options.scenes && new ScheduleActivation(nodes, options.scenes, registry);
   options.scenes?.onAssignment(
     (nodeId, _address, body) => registry.publishScene(nodeId, body),
     (nodeId, address) => registry.closeDisplay(nodeId, address),
@@ -28,12 +30,22 @@ export function createSessionServer(
     return ws.handleUpgrade(request, socket, head, (client) => ws.emit('connection', client));
   });
   ws.on('connection', (socket) =>
-    attach(socket, { nodes, scenes: options.scenes, registry, sources, generation, log, cleanup: options.cleanup })
+    attach(socket, {
+      nodes,
+      scenes: options.scenes,
+      schedules,
+      registry,
+      sources,
+      generation,
+      log,
+      cleanup: options.cleanup,
+    })
   );
   return {
     http,
     registry,
     sources,
+    schedules,
     close: async () => {
       stopping = true;
       for (const socket of ws.clients) socket.close(1012);

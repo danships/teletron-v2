@@ -29,19 +29,21 @@ export class NodeRepository {
   }
 
   // Called within the authentication command queue, using its current node record.
-  async rememberDisplayLimits(node: NodeRecord, instances: string[], maxJsonBytes: number): Promise<void> {
+  async rememberDisplayLimits(node: NodeRecord, instances: string[], maxJsonBytes: number): Promise<NodeRecord> {
     const limits = node.display_limits ?? [];
     const changed = instances.filter(
       (instance) => limits.find((limit) => limit.instance === instance)?.max_json_bytes !== maxJsonBytes
     );
-    if (changed.length === 0) return;
-    await this.save({
+    if (changed.length === 0) return node;
+    const updated = {
       ...node,
       display_limits: [
         ...limits.filter((limit) => !changed.includes(limit.instance)),
         ...changed.map((instance) => ({ instance, max_json_bytes: maxJsonBytes })),
       ],
-    });
+    };
+    await this.save(updated);
+    return updated;
   }
 
   async findByHash(

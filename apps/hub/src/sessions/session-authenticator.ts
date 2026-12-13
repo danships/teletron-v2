@@ -9,9 +9,11 @@ import type { Log, Session, SessionRegistry } from './session-registry.js';
 import type { SourceRunner } from '../sources/source-runner.js';
 import type { DisplaySceneSetBody, ResumeState } from '@teletron/protocol';
 import { sendScene } from './scene-frames.js';
+import type { ScheduleActivation } from '../scheduling/schedule-activation.js';
 export type Connection = Pick<Session, 'id' | 'close'> & {
   nodes: NodeRepository;
   scenes: SceneRepository | undefined;
+  schedules: ScheduleActivation | undefined;
   registry: SessionRegistry;
   sources: SourceRunner;
   log: Log;
@@ -29,7 +31,8 @@ export async function authenticate(input: string, context: Connection) {
   const hello = decoded.value.message;
   const body = hello.body;
   const hash = createHash('sha256').update(body.token).digest('hex');
-  await context.nodes.authenticate(hash, async ({ node, token }) => {
+  await context.nodes.authenticate(hash, async ({ node: stored, token }) => {
+    let node = stored;
     if (context.closed) return;
     if (node.node_id !== body.nodeId || node.name !== body.nodeName) throw new Error('Unauthorized');
     const protocol = negotiateProtocolVersion(body.protocol);
@@ -44,7 +47,7 @@ export async function authenticate(input: string, context: Connection) {
     const instances = displayAddresses.map((address) => address.slice(node.name.length + 1));
     const maxJsonBytes = Math.min(65_536, body.manifest.limits.maxJsonBytes);
     try {
-      await context.nodes.rememberDisplayLimits(node, instances, body.manifest.limits.maxJsonBytes);
+      node = await context.nodes.rememberDisplayLimits(node, instances, body.manifest.limits.maxJsonBytes);
     } catch {
       context.log({ event: 'display-limit-save-failed', nodeId: node.node_id, sessionId: context.id });
       context.close(4008);
@@ -79,16 +82,23 @@ export async function authenticate(input: string, context: Connection) {
       capabilities,
     };
     context.send(envelope('welcome', welcome, hello.id));
-    await replay(context, session, node, body.resume);
+    await reconcileAndReplay(context, session, node, body.resume);
   });
 }
+async function reconcileAndReplay(context: Connection, session: Session, node: NodeRecord, resume: ResumeState) {
+  const prepared = await context.schedules?.prepareReplay(node, session);
+  await replay(context, session, prepared?.node ?? node, resume);
+  prepared?.start();
+}
+
 async function replay(context: Connection, session: Session, node: NodeRecord, resume: ResumeState) {
   const visible = await assignedScenes(context, session, node);
   if (context.closed || context.registry.current(session.tokenId)?.id !== session.id) return;
+  const singleDisplayResume = session.displayAddresses.length === 1 ? resume : undefined;
   for (const scene of visible)
     sendScene(
       context.send,
-      { limit: context.limit, resume: session.displayAddresses.length === 1 ? resume : undefined },
+      { limit: context.limit, resume: singleDisplayResume },
       scene,
       context.sources.snapshots(scene)
     );

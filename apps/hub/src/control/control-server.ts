@@ -6,8 +6,11 @@ import { YoutubeConfigurationError } from '../config/youtube.js';
 import { executeCommand } from '../nodes/node-commands.js';
 import type { NodeRepository } from '../nodes/node-repository.js';
 import { commandSchema, MAX_BYTES, MAX_REQUEST_BYTES, type Command, type Response } from './control-messages.js';
-import { DisplayUnavailable, type SceneRepository } from '../scenes/scene-repository.js';
+import { DisplayUnavailable, ScheduledDisplayConflict, type SceneRepository } from '../scenes/scene-repository.js';
+import type { ScheduleActivation } from '../scheduling/schedule-activation.js';
 import { applySchedule } from '../scheduling/schedule-command.js';
+
+type Services = { scenes?: SceneRepository; schedules?: ScheduleActivation | undefined };
 
 async function removeStale(path: string) {
   let entry;
@@ -52,11 +55,41 @@ function decodeCommand(input: Buffer, oversized: boolean): Command {
   return command;
 }
 
+async function dispatch(
+  command: Command,
+  nodes: NodeRepository,
+  closeSession: (id: string) => Promise<void>,
+  { scenes, schedules }: Services
+): Promise<Response> {
+  switch (command.type) {
+    case 'schedule.apply': {
+      if (!scenes) throw new Error('Scene service unavailable');
+      return { ok: true, ...(await applySchedule(command.json, nodes, scenes)) };
+    }
+    case 'schedule.enable':
+    case 'schedule.disable': {
+      if (!schedules) throw new Error('Schedule service unavailable');
+      const result =
+        command.type === 'schedule.enable'
+          ? await schedules.enable(command.address)
+          : await schedules.disable(command.address, command);
+      return { ok: true, ...result };
+    }
+    case 'scene.apply':
+    case 'scene.stage': {
+      return executeSceneCommand(command, scenes);
+    }
+    default: {
+      return executeCommand(command, nodes, closeSession);
+    }
+  }
+}
+
 function handle(
   socket: Socket,
   nodes: NodeRepository,
   closeSession: (id: string) => Promise<void>,
-  scenes?: SceneRepository
+  services: Services
 ) {
   let input = Buffer.alloc(0);
   let oversized = false;
@@ -69,19 +102,14 @@ function handle(
     void (async () => {
       let response: unknown = { ok: false, error: 'Invalid command' };
       try {
-        const command = decodeCommand(input, oversized);
-        if (command.type === 'schedule.apply') {
-          if (!scenes) throw new Error('Scene service unavailable');
-          response = { ok: true, ...(await applySchedule(command.json, nodes, scenes)) };
-        } else {
-          response =
-            command.type === 'scene.apply' || command.type === 'scene.stage'
-              ? await executeSceneCommand(command, scenes)
-              : await executeCommand(command, nodes, closeSession);
-        }
+        response = await dispatch(decodeCommand(input, oversized), nodes, closeSession, services);
       } catch (error) {
-        if (error instanceof DisplayUnavailable) response = { ok: false, error: 'Display unavailable' };
-        if (error instanceof WeatherConfigurationError || error instanceof YoutubeConfigurationError)
+        if (
+          error instanceof DisplayUnavailable ||
+          error instanceof ScheduledDisplayConflict ||
+          error instanceof WeatherConfigurationError ||
+          error instanceof YoutubeConfigurationError
+        )
           response = { ok: false, error: error.message };
       }
       socket.end(`${JSON.stringify(response)}\n`);
@@ -93,11 +121,11 @@ export async function startControlServer(
   path: string,
   nodes: NodeRepository,
   closeSession: (id: string) => Promise<void>,
-  scenes?: SceneRepository
+  services: Services = {}
 ) {
   await parseControlSocket(path);
   await removeStale(path);
-  const server = createServer({ allowHalfOpen: true }, (socket) => handle(socket, nodes, closeSession, scenes));
+  const server = createServer({ allowHalfOpen: true }, (socket) => handle(socket, nodes, closeSession, services));
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(path, resolve);

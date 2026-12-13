@@ -80,6 +80,7 @@ This folder holds the architecture decisions for Teletron. The source for ADR-00
 
 | [ADR-064](0064-reuse-node-documents-for-schedule-versions.md) | Reuse node documents for schedule versions | Proposed |
 | [ADR-065](0065-reuse-the-schedule-calendar-for-playlist-selection.md) | Reuse the schedule calendar for playlist selection | Proposed |
+| [ADR-066](0066-reuse-display-sessions-for-scheduled-activation.md) | Reuse display sessions for scheduled activation | Proposed |
 
 ## Deferred
 

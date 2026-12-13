@@ -41,6 +41,12 @@ export class SessionRegistry {
   closeByTokenId(id: string, code: number) {
     this.current(id)?.close(code);
   }
+  readyDisplay(nodeId: string, address: string) {
+    return [...this.sessions.values()].find(
+      (session) =>
+        session.nodeId === nodeId && session.displayAddresses.includes(address) && this.readySessions.has(session.id)
+    );
+  }
   publish(nodeId: string, address: string, message: unknown) {
     let queued = false;
     for (const session of this.sessions.values()) {

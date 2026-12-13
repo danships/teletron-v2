@@ -5,7 +5,7 @@ import { ControlQueue } from './control-queue.js';
 import { heartbeat } from './heartbeat.js';
 import { errorFrame, inputError, route } from './message-router.js';
 import { sendScene } from './scene-frames.js';
-type Context = Pick<Connection, 'nodes' | 'scenes' | 'registry' | 'sources' | 'generation' | 'log'> & {
+type Context = Pick<Connection, 'nodes' | 'scenes' | 'schedules' | 'registry' | 'sources' | 'generation' | 'log'> & {
   cleanup: ((id: string) => void) | undefined;
 };
 const pendingResync = new WeakMap<Connection, Set<string>>();
@@ -48,6 +48,7 @@ export function attach(socket: WebSocket, context: Context) {
     clearTimeout(deadline);
     beat.stop();
     if (state.session) {
+      state.schedules?.remove(state.session);
       context.registry.remove(state.session);
       context.cleanup?.(state.id);
     }

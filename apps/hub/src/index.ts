@@ -38,7 +38,7 @@ async function startHub(
       path,
       database.nodes,
       async (id) => sessions.registry.closeByTokenId(id, 4002),
-      database.scenes
+      { scenes: database.scenes, schedules: sessions.schedules }
     );
     let stopping = false;
     const shutdown = () => {
