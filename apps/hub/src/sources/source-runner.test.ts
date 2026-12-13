@@ -86,25 +86,31 @@ it('AT-SR09: ignores a retired result after a new subscription', async () => {
   expect(f.send).toHaveBeenCalledTimes(1);
   expect(f.send.mock.calls[0]?.[0].data).toEqual({ value: 1 });
 });
-it('reuses one cached snapshot for repeated reads without restarting an unsubscribed source', async () => {
+it('AT-SCH08 projects only fresh successful scalars without fetching or subscribing', async () => {
   const f = fixture();
   const visible = scene();
-
-  expect(f.runner.snapshots(visible)).toEqual([]);
+  const observation = Date.now() + 2000;
+  const sample = { temperature: { current: 12.5, apparent: 11 }, observedAt: new Date(observation).toISOString() };
+  f.fetch.mockRejectedValueOnce('initial').mockResolvedValue(sample);
+  expect(f.runner.expressionInputs(observation)).toEqual({});
   expect(f.fetch).not.toHaveBeenCalled();
-
   f.runner.set('a', visible, f.send);
   await flush();
+  expect(f.runner.expressionInputs(observation)).toEqual({});
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(f.runner.snapshots(visible)[0]?.dataRev.sequence).toBe(2);
+  f.fetch.mockRejectedValueOnce('refresh');
+  await vi.advanceTimersByTimeAsync(1000);
   f.runner.remove('a');
-
-  const snapshots = f.runner.snapshots(visible);
-  expect(snapshots).toHaveLength(1);
-  expect(snapshots[0]?.data).toEqual({ value: 1 });
-  expect(f.runner.snapshots(visible)).toEqual(snapshots);
+  const inputs = { weatherTemperatureC: 12.5, weatherApparentTemperatureC: 11 };
+  expect(f.runner.expressionInputs(observation + 1_799_999)).toEqual(inputs);
+  expect(f.runner.expressionInputs(observation + 1_799_999)).toEqual(inputs);
+  expect(f.runner.expressionInputs(observation + 1_800_000)).toEqual({});
+  expect(f.runner.expressionInputs(observation - 1)).toEqual({});
   expect(f.runner.count('weather.home')).toBe(0);
   await vi.advanceTimersByTimeAsync(1000);
-  expect(f.fetch).toHaveBeenCalledTimes(1);
-  expect(f.send).toHaveBeenCalledTimes(1);
+  expect(f.fetch).toHaveBeenCalledTimes(4);
+  expect(f.send).toHaveBeenCalledTimes(2);
 });
 it('aborts timed-out work, retries, and ignores the late result', async () => {
   const f = fixture();

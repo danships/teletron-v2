@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { projectExpressionInputs } from './expression-inputs.js';
 import { sourceCache, type SourceState } from './source-cache.js';
 import { SourceSubscriptions, type Subscription } from './source-subscriptions.js';
 import type { SendData, SourceDefinition, SourceId, SourceValue, VisibleScene } from './source-types.js';
@@ -49,6 +50,9 @@ export class SourceRunner {
         ? [{ moduleId: module.id, data: state.value, dataRev: state.revision }]
         : [];
     });
+  }
+  expressionInputs(now: number) {
+    return projectExpressionInputs(this.states, now);
   }
   private stop(state: SourceState) {
     if (state.timer || state.run) this.log({ event: 'source.unsubscribed', sourceId: state.definition.id, count: 0 });

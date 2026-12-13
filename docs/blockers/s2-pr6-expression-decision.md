@@ -1,9 +1,9 @@
 # S2-PR6 expression decision for item 55
 
-Dan and Development need to approve the [proposed CEL engine](../adr/0067-propose-cel-for-cached-playlist-expressions.md)
-and the input, freshness, bounds and output rules below. The
-[approved parent spec](../specs/002-scheduling.md#open-decisions-and-evidence)
-records this decision as open. Development checked memory and Orca items 41
+Dan approved the [CEL engine](../adr/0067-propose-cel-for-cached-playlist-expressions.md)
+and the exact contract below on Orca item 55, event `e995`, at
+[draft head `32a61635`](https://github.com/danships/teletron-v2/commit/32a61635fe56114e32543d50ff6700f7f47a3bfa).
+Before that decision, Development checked memory and Orca items 41
 and 42. Repository history and the owner discussion on scheduling-plan
 [PR #21](https://github.com/danships/teletron-v2/pull/21) supplied no specific
 approval. Fetched `origin/main` and GitHub both place [PR #26](https://github.com/danships/teletron-v2/pull/26)
@@ -107,15 +107,22 @@ the 4,320-minute minimum age and scripts disabled. `pnpm audit --prod`
 reported zero advisories across four packages at collection. The CEL registry
 manifest identifies Apache-2.0, SHA-512
 `AcZd2OnTqtiViJw2U+UQdUxjKQn3MqK1i1QyJtG5+wUKRPS5LzdkXLV3bWbKysuuUlZGJECm6wl3uLp1Cy+eQA==`
-and an SLSA provenance pointer. Provenance verification remains part of any
-dependency adoption. [Registry manifest](https://registry.npmjs.org/@bufbuild%2fcel/0.6.2)
+and an SLSA provenance pointer. [Registry manifest](https://registry.npmjs.org/@bufbuild%2fcel/0.6.2)
 
-The unit suite passed with 286 tests and one skipped, including an independent
-regression test for repeated snapshot reads after unsubscribe. The new
-AT-SCH08 tests still need the approved projection and selector contract.
-On this Windows checkout the standard `pnpm check` stopped at Prettier's
-repository-wide LF check against CRLF checkout files. Formatting with
-`--end-of-line auto` and the separate dependency graph check passed.
+Before installing the workspace lock, `pnpm audit signatures --prod` verified
+all four disposable packages. Sigstore verified their SLSA bundles and
+transparency log entries against the GitHub Actions OIDC issuer and each
+repository's tagged `.github/workflows/publish.yaml` identity. The attested
+tag commits were `34f0bee39b639661577e83301c5b31780d9a10f7` for CEL,
+CEL-spec and RE2, and `01a8c3b7c95d17758c641b2b9e8ee2f14a3ee9d7` for Protobuf.
+SHA-512 computed from all four published tarballs matched the signed subjects,
+registry manifests and the exact workspace lock resolutions. Frozen install
+with scripts disabled and the full production audit then passed.
+
+The draft baseline passed 286 unit tests with one skip. That pass covered
+independent cache behavior while the runtime contract was awaiting approval.
+The implementation adds AT-SCH08 coverage for authoring, source projection,
+selection, fallback recovery and activation supersession.
 
 Reproduce the fixture from the repository root in PowerShell after installing
 the locked baseline dependencies and making Node 24 available.

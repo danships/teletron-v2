@@ -1,8 +1,9 @@
-# ADR-067: Propose CEL for cached playlist expressions
+# ADR-067: Use CEL for cached playlist expressions
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-13
 - Deciders: Dan and Development
+- Approval: Dan approved the exact contract on Orca item 55, event `e995`, at [draft head `32a61635`](https://github.com/danships/teletron-v2/commit/32a61635fe56114e32543d50ff6700f7f47a3bfa).
 - Source: [Spec 002](../specs/002-scheduling.md), [ADR-026](0026-one-expression-language.md), [ADR-062](0062-reuse-slice-1-delivery-for-scheduling.md)
 
 ## Context
@@ -21,7 +22,7 @@ to bound parsing and evaluation while the existing source runner owns provider I
 
 ## Decision
 
-Propose exactly `@bufbuild/cel@0.6.2` in the hub, with the three scalar cache
+Use exactly `@bufbuild/cel@0.6.2` in the hub, with the three scalar cache
 variables and limits in the [decision record](../blockers/s2-pr6-expression-decision.md).
 Reuse the library parser and evaluator and restrict the accepted syntax before
 planning. The bound is the approved scalar subset and Teletron's budgets.

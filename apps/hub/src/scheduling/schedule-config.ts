@@ -50,14 +50,40 @@ export const fixedDurationSchema = z
   });
 export type FixedDuration = z.infer<typeof fixedDurationSchema>;
 
+const expression = z
+  .string()
+  .min(1)
+  .refine((value) => Buffer.byteLength(value) <= 256, 'Expression exceeds 256 bytes');
+const expressionDurationSchema = z
+  .strictObject({
+    kind: z.literal('expression'),
+    expression,
+    minMs: positiveMilliseconds,
+    maxMs: positiveMilliseconds,
+  })
+  .refine(({ minMs, maxMs }) => minMs <= maxMs, 'Expression duration bounds are reversed');
+
 export const schedulePlaylistSchema = z.strictObject({
   name: nameSchema,
   entries: z
-    .array(z.strictObject({ scene: scheduleSceneReferenceSchema, duration: fixedDurationSchema }))
+    .array(
+      z.strictObject({
+        scene: scheduleSceneReferenceSchema,
+        condition: expression.optional(),
+        duration: z.discriminatedUnion('kind', [fixedDurationSchema, expressionDurationSchema]),
+      })
+    )
     .min(1)
     .max(maxPlaylistEntries),
 });
 export type SchedulePlaylist = z.infer<typeof schedulePlaylistSchema>;
+export type PlaylistEntry = SchedulePlaylist['entries'][number];
+
+export function entryExpressions({ condition, duration }: PlaylistEntry) {
+  const sources = condition === undefined ? [] : [condition];
+  if (duration.kind === 'expression') sources.push(duration.expression);
+  return sources;
+}
 
 export const scheduleWindowSchema = z
   .strictObject({
@@ -99,6 +125,11 @@ export const scheduleConfigSchema = z
     playlists: z.array(schedulePlaylistSchema).refine(uniqueNames, 'Playlist names must be unique'),
     windows: z.array(scheduleWindowSchema).max(maxWindows).refine(uniqueNames, 'Window names must be unique'),
   })
+  .refine(
+    ({ playlists }) =>
+      playlists.flatMap(({ entries }) => entries.flatMap((entry) => entryExpressions(entry))).length <= 512,
+    'Schedule exceeds 512 expressions'
+  )
   .refine(
     ({ playlists, windows }) => {
       const names = new Set(playlists.map(({ name }) => name));

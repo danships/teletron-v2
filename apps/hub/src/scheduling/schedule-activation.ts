@@ -1,7 +1,8 @@
 import type { NodeRecord } from '../nodes/node-record.js';
 import type { NodeRepository } from '../nodes/node-repository.js';
 import type { SceneRepository } from '../scenes/scene-repository.js';
-import type { Session, SessionRegistry } from '../sessions/session-registry.js';
+import type { Log, Session, SessionRegistry } from '../sessions/session-registry.js';
+import type { SourceRunner } from '../sources/source-runner.js';
 import { createPlaylistSelector } from './playlist-selection.js';
 import { schedulePins, type ScheduleSceneReference } from './schedule-config.js';
 
@@ -44,8 +45,17 @@ export class ScheduleActivation {
   constructor(
     private readonly nodes: NodeRepository,
     private readonly scenes: SceneRepository,
-    private readonly registry: SessionRegistry
+    private readonly registry: SessionRegistry,
+    private readonly expressions: { sources: SourceRunner; log: Log }
   ) {}
+
+  private select(select: Selector, cursor?: Cursor) {
+    return select.cached(
+      cursor,
+      (now) => this.expressions.sources.expressionInputs(now),
+      (category) => this.expressions.log({ event: 'schedule.expression', category })
+    );
+  }
 
   enable(address: string) {
     return this.nodes.run(async () => {
@@ -57,12 +67,19 @@ export class ScheduleActivation {
       const current = assignmentFor(node, instance);
       if (schedule?.active_version_id === version.id && current) return { address, revision: current.revision };
       const select = createPlaylistSelector(version.config, clock);
-      const cursor = select();
+      const session = this.registry.readyDisplay(node.node_id, address);
+      const active = () => this.registry.readyDisplay(node.node_id, address) === session;
+      const cursor = await this.select(select);
+      if (!active()) throw new Error('Schedule activation superseded');
       const next = effective(node, instance, cursor.scene, version.id);
-      return this.change(next, address, () => {
-        const session = this.registry.readyDisplay(node.node_id, address);
-        if (session) this.arm(session, address, select, cursor);
-      });
+      return this.change(
+        next,
+        address,
+        () => {
+          if (session) this.arm(session, address, select, cursor);
+        },
+        { current: active }
+      );
     });
   }
 
@@ -85,9 +102,9 @@ export class ScheduleActivation {
       const version = schedule?.versions.find(({ id }) => id === schedule.active_version_id);
       if (!version) continue;
       const select = createPlaylistSelector(version.config, clock);
-      const cursor = select();
-      const next = effective(node, instance, cursor.scene, version.id);
+      const cursor = await this.select(select);
       if (this.registry.current(session.tokenId) !== session) break;
+      const next = effective(node, instance, cursor.scene, version.id);
       if (next !== node) {
         const saved = await this.save(next, address);
         if (!saved.committed) throw saved.failure?.error;
@@ -125,34 +142,45 @@ export class ScheduleActivation {
     );
     const timer = setTimeout(
       () => {
-        const current = () => this.timers.get(address)?.timer === timer;
+        const current = () =>
+          this.timers.get(address)?.timer === timer && this.registry.readyDisplay(session.nodeId, address) === session;
         void this.nodes
           .run(async () => {
             if (!current()) return;
             const { node, instance } = await this.scenes.scheduleDisplay(address);
             const active = scheduleFor(node, instance)?.active_version_id;
             if (!current() || !active) return;
-            const nextCursor = select(cursor);
+            const nextCursor = await this.select(select, cursor);
+            if (!current()) return;
             const next = effective(node, instance, nextCursor.scene, active);
             const rearm = () => {
               if (current()) this.arm(session, address, select, nextCursor);
             };
             if (next === node) return rearm();
             await this.scenes.validatePins(node, instance, [nextCursor.scene]);
-            if (current()) await this.change(next, address, rearm, false);
+            if (current()) await this.change(next, address, rearm, { current, reportFailure: false });
           })
-          .catch(() => session.close(1012));
+          .catch(() => {
+            if (current()) session.close(1012);
+          });
       },
       Math.min(maxTimerDelay, Math.max(1, delay))
     );
     this.timers.set(address, { session, timer });
   }
 
-  private async change(next: NodeRecord, address: string, onCommit: () => void, reportFailure = true) {
+  private async change(
+    next: NodeRecord,
+    address: string,
+    onCommit: () => void,
+    { current = () => true, reportFailure = true }: { current?: () => boolean; reportFailure?: boolean } = {}
+  ) {
     const saved = await this.save(next, address);
-    if (saved.node) await this.scenes.publishAssigned(saved.node, address);
-    else this.registry.closeDisplay(next.node_id, address);
-    if (saved.committed) onCommit();
+    if (current()) {
+      if (saved.node) await this.scenes.publishAssigned(saved.node, address);
+      else this.registry.closeDisplay(next.node_id, address);
+      if (saved.committed) onCommit();
+    }
     if (saved.failure && (reportFailure || !saved.committed)) throw saved.failure.error;
     return { address, revision: assignmentFor(next, address.slice(next.name.length + 1))!.revision };
   }
