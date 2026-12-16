@@ -1,4 +1,4 @@
-import { capabilityAddressSchema } from '@teletron/protocol';
+import { capabilityAddressSchema, moduleIdSchema } from '@teletron/protocol';
 import { z } from 'zod';
 
 import { sceneRecordSchema } from '../scenes/scene-record.js';
@@ -65,10 +65,20 @@ export const expressionDurationSchema = z
   .refine(({ minMs, maxMs }) => minMs <= maxMs, 'Expression duration bounds are reversed');
 export type ExpressionDuration = z.infer<typeof expressionDurationSchema>;
 
+export const doneDurationSchema = z
+  .strictObject({
+    kind: z.literal('done'),
+    moduleId: moduleIdSchema,
+    minMs: positiveMilliseconds,
+    maxMs: positiveMilliseconds,
+  })
+  .refine(({ minMs, maxMs }) => minMs <= maxMs, 'Completion duration bounds are reversed');
+export type DoneDuration = z.infer<typeof doneDurationSchema>;
+
 const playlistEntry = z.strictObject({
   scene: scheduleSceneReferenceSchema,
   condition: expressionSchema.optional(),
-  duration: z.discriminatedUnion('kind', [fixedDurationSchema, expressionDurationSchema]),
+  duration: z.discriminatedUnion('kind', [fixedDurationSchema, expressionDurationSchema, doneDurationSchema]),
 });
 export const schedulePlaylistSchema = z.strictObject({
   name: nameSchema,
@@ -141,8 +151,13 @@ export const scheduleConfigSchema = z
   );
 export type ScheduleConfig = z.infer<typeof scheduleConfigSchema>;
 
-export function schedulePins(config: ScheduleConfig): ScheduleSceneReference[] {
-  return [config.fallback, ...config.playlists.flatMap(({ entries }) => entries.map(({ scene }) => scene))];
+export function schedulePins(config: ScheduleConfig): (ScheduleSceneReference & { completionModuleId?: string })[] {
+  const entries = config.playlists.flatMap(({ entries }) =>
+    entries.map(({ scene, duration }) =>
+      duration.kind === 'done' ? { ...scene, completionModuleId: duration.moduleId } : scene
+    )
+  );
+  return [config.fallback, ...entries];
 }
 
 /** Validates the original file bytes before decoding or parsing the schedule. */

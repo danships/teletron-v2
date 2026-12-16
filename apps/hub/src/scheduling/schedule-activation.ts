@@ -1,3 +1,4 @@
+import type { DisplaySceneDoneBody, DisplaySceneSetBody } from '@teletron/protocol';
 import type { NodeRecord } from '../nodes/node-record.js';
 import type { NodeRepository } from '../nodes/node-repository.js';
 import type { SceneRepository } from '../scenes/scene-repository.js';
@@ -15,10 +16,16 @@ const scheduleFor = (node: NodeRecord, instance: string) => node.schedules?.find
 const assignmentFor = (node: NodeRecord, instance: string) =>
   node.assignments?.find((item) => item.instance === instance);
 
-function effective(node: NodeRecord, instance: string, pin: ScheduleSceneReference, active: string | undefined) {
+function effective(
+  node: NodeRecord,
+  instance: string,
+  pin: ScheduleSceneReference,
+  { active, fresh }: { active?: string | undefined; fresh?: boolean }
+) {
   const schedule = scheduleFor(node, instance)!;
   const current = assignmentFor(node, instance);
   if (
+    !fresh &&
     schedule.active_version_id === active &&
     current?.scene_id === pin.sceneId &&
     current.scene_version_id === pin.versionId
@@ -42,6 +49,7 @@ function effective(node: NodeRecord, instance: string, pin: ScheduleSceneReferen
 
 export class ScheduleActivation {
   private readonly timers = new Map<string, { session: Session; timer: ReturnType<typeof setTimeout> }>();
+  private readonly completions = new Map<string, { revision: number; select: Selector; cursor: Cursor }>();
 
   constructor(
     private readonly nodes: NodeRepository,
@@ -71,10 +79,16 @@ export class ScheduleActivation {
       const active = () => this.registry.readyDisplay(node.node_id, address) === session;
       const cursor = await this.select(select);
       if (!active()) throw new Error('Schedule activation superseded');
-      const next = effective(node, instance, cursor.scene, version.id);
-      return this.change(next, address, () => session && this.arm(session, address, select, cursor), {
-        current: active,
-      });
+      const next = effective(node, instance, cursor.scene, { active: version.id });
+      return this.change(
+        next,
+        address,
+        () => {
+          this.remember(address, assignmentFor(next, instance)!.revision, select, cursor);
+          if (session) this.arm(session, address, select, cursor);
+        },
+        { current: active }
+      );
     });
   }
 
@@ -83,9 +97,12 @@ export class ScheduleActivation {
       const { node, instance } = await this.scenes.scheduleDisplay(address);
       if (!scheduleFor(node, instance)) throw new Error('Schedule unavailable');
       await this.scenes.validatePins(node, instance, [pin]);
-      const next = effective(node, instance, pin, undefined);
+      const next = effective(node, instance, pin, {});
       if (next === node) return { address, revision: assignmentFor(node, instance)!.revision };
-      return this.change(next, address, () => this.cancel(address));
+      return this.change(next, address, () => {
+        this.cancel(address);
+        this.completions.delete(address);
+      });
     });
   }
 
@@ -97,14 +114,19 @@ export class ScheduleActivation {
       const version = schedule?.versions.find(({ id }) => id === schedule.active_version_id);
       if (!version) continue;
       const select = createPlaylistSelector(version.config, clock);
-      const cursor = await this.select(select);
+      const previous = this.replayCursor(address, assignmentFor(node, instance)?.revision);
+      const cursor = await this.select(select, previous);
       if (this.registry.current(session.tokenId) !== session) break;
-      const next = effective(node, instance, cursor.scene, version.id);
+      const next = effective(node, instance, cursor.scene, {
+        active: version.id,
+        fresh: cursor.completion !== previous?.completion,
+      });
       if (next !== node) {
         const saved = await this.save(next, address);
         if (!saved.committed) throw saved.failure?.error;
         node = saved.node;
       }
+      this.remember(address, assignmentFor(node, instance)!.revision, select, cursor);
       start.push(() => this.arm(session, address, select, cursor));
     }
     return {
@@ -113,6 +135,40 @@ export class ScheduleActivation {
         for (const arm of start) arm();
       },
     };
+  }
+
+  private replayCursor(address: string, revision: number | undefined) {
+    const active = this.completions.get(address);
+    if (active?.revision === revision) return active?.cursor;
+    return undefined;
+  }
+
+  annotate(scene: DisplaySceneSetBody): DisplaySceneSetBody {
+    const active = this.completions.get(scene.address);
+    if (active?.revision !== scene.sceneRev) return scene;
+    return { ...scene, completionModuleId: active.cursor.completion!.moduleId };
+  }
+
+  done(session: Session, { address, sceneRev, moduleId }: DisplaySceneDoneBody) {
+    if (this.registry.readyDisplay(session.nodeId, address) !== session) return;
+    const active = this.completions.get(address);
+    if (active?.revision !== sceneRev) return;
+    const completion = active.cursor.completion!;
+    if (completion.signaled || completion.moduleId !== moduleId) return;
+    const now = performance.now();
+    if (now >= active.cursor.elapsedDeadlineMs! || Date.now() >= (active.cursor.windowDeadlineMs ?? Infinity)) return;
+    const cursor = {
+      ...active.cursor,
+      elapsedDeadlineMs: Math.max(now, completion.earliestMs),
+      completion: { ...completion, signaled: true },
+    };
+    this.remember(address, sceneRev, active.select, cursor);
+    this.arm(session, address, active.select, cursor);
+  }
+
+  private remember(address: string, revision: number, select: Selector, cursor: Cursor) {
+    if (cursor.completion) this.completions.set(address, { revision, select, cursor });
+    else this.completions.delete(address);
   }
 
   remove(session: Session) {
@@ -147,13 +203,23 @@ export class ScheduleActivation {
             if (!current() || !active) return;
             const nextCursor = await this.select(select, cursor);
             if (!current()) return;
-            const next = effective(node, instance, nextCursor.scene, active);
+            const fresh = cursor.completion !== nextCursor.completion;
+            const next = effective(node, instance, nextCursor.scene, { active, fresh });
             const rearm = () => {
               if (current()) this.arm(session, address, select, nextCursor);
             };
             if (next === node) return rearm();
             await this.scenes.validatePins(node, instance, [nextCursor.scene]);
-            if (current()) await this.change(next, address, rearm, { current, reportFailure: false });
+            if (current())
+              await this.change(
+                next,
+                address,
+                () => {
+                  this.remember(address, assignmentFor(next, instance)!.revision, select, nextCursor);
+                  rearm();
+                },
+                { current, reportFailure: false }
+              );
           })
           .catch(() => {
             if (current()) session.close(1012);
@@ -166,10 +232,11 @@ export class ScheduleActivation {
 
   private async change(next: NodeRecord, address: string, onCommit: () => void, options: ChangeOptions = {}) {
     const saved = await this.save(next, address);
-    if (options.current?.() !== false) {
+    const current = options.current?.() !== false;
+    if (saved.committed) onCommit();
+    if (current) {
       if (saved.node) await this.scenes.publishAssigned(saved.node, address);
       else this.registry.closeDisplay(next.node_id, address);
-      if (saved.committed) onCommit();
     }
     if (saved.failure && (options.reportFailure !== false || !saved.committed)) throw saved.failure.error;
     return { address, revision: assignmentFor(next, address.slice(next.name.length + 1))!.revision };

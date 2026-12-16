@@ -83,6 +83,7 @@ This folder holds the architecture decisions for Teletron. The source for ADR-00
 | [ADR-066](0066-reuse-display-sessions-for-scheduled-activation.md) | Reuse display sessions for scheduled activation | Proposed |
 | [ADR-067](0067-propose-cel-for-cached-playlist-expressions.md) | Use CEL for cached playlist expressions | Accepted |
 | [ADR-068](0068-reuse-display-sessions-for-completion.md) | Reuse display sessions for completion | Proposed |
+| [ADR-069](0069-reuse-scheduler-deadlines-for-module-completion.md) | Reuse scheduler deadlines for module completion | Proposed |
 
 ## Deferred
 

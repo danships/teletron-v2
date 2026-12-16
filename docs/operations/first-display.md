@@ -149,6 +149,12 @@ Stop the hub and confirm the offline marker appears while the clock and last
 values stay visible. Restart the Pi node while the hub is down, then bring the
 hub back and confirm the marker clears after reconnect.
 
+For a schedule using a `done` duration, set `moduleId` to a local module in
+the pinned scene and supply positive `minMs` and `maxMs` bounds. The selected
+module displays a five-second countdown when the kiosk is online at the
+loopback URL above. The hub holds the entry until its minimum and uses the
+maximum if the countdown cannot report completion or the node negotiates 1.0.
+
 - If the hub fails to start, check MySQL access and the control socket directory's
   owner and permissions. An assigned wall scene requires both provider settings.
 - If the node stays offline, check the Caddy certificate and `/ws` route, then

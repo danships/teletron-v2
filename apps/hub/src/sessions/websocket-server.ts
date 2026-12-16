@@ -21,10 +21,13 @@ export function createSessionServer(
   const log = options.log ?? ((entry) => console.log(JSON.stringify(entry)));
   const generation = randomUUID();
   const sources = new SourceRunner(generation, options.sources ?? [], log);
-  const registry = new SessionRegistry(log, sources, options.onSceneDone);
+  const registry = new SessionRegistry(log, sources, (session, body) => {
+    schedules?.done(session, body);
+    options.onSceneDone?.(session, body);
+  });
   const schedules = options.scenes && new ScheduleActivation(nodes, options.scenes, registry, { sources, log });
   options.scenes?.onAssignment(
-    (nodeId, _address, body) => registry.publishScene(nodeId, body),
+    (nodeId, _address, body) => registry.publishScene(nodeId, schedules?.annotate(body) ?? body),
     (nodeId, address) => registry.closeDisplay(nodeId, address),
     (nodeId, address, bytes) => registry.canReceive(nodeId, address, bytes)
   );
