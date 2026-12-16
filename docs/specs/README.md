@@ -23,3 +23,4 @@ Use [template.md](template.md) for the slice spec and [pr-template.md](pr-templa
 | ----- | ----------------------------------------------------- | ---------------------------------------------------- |
 | 1     | [Hub and first display](001-hub-and-first-display.md) | [Slice 1 plans](001-hub-and-first-display/README.md) |
 | 2     | [Scheduling](002-scheduling.md)                       | [Slice 2 plans](002-scheduling/README.md)            |
+| 3     | [MCP control plane](003-mcp-control-plane.md)         | [Slice 3 plans](003-mcp-control-plane/README.md)     |
