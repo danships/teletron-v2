@@ -48,6 +48,7 @@ export async function openKiosk(
       };
   return {
     states,
+    revision: () => states.at(-1)?.display?.sceneRev,
     text: (selector: string) => root.querySelector(selector)?.textContent,
     until: async (predicate: (state: RenderState) => boolean) => {
       while (true) {

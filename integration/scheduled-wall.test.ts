@@ -156,7 +156,7 @@ it('AT-SCH11: the paired kiosk schedules, caches, and reconciles the current win
     expect(wall.requests).toEqual({ weather: 0, youtube: 0 });
 
     await expect(cli('enable', address)).resolves.toMatchObject({ ok: true, address });
-    const friday = await checkPlaylist(kiosk, wall, initial.display!.sceneRev);
+    const friday = await checkPlaylist(kiosk, wall, database, initial.display!.sceneRev);
     const gap = await checkGap(kiosk, wall, friday);
 
     await wall.stopHub();
@@ -205,34 +205,43 @@ it('AT-SCH11: the paired kiosk schedules, caches, and reconciles the current win
 
 type Kiosk = Awaited<ReturnType<typeof openKiosk>>;
 type Wall = Awaited<ReturnType<typeof stack>>;
+type Database = Awaited<ReturnType<typeof createDatabase>>;
 
-async function checkPlaylist(kiosk: Kiosk, wall: Wall, initialRevision: number) {
+async function checkBoundary(kiosk: Kiosk, database: Database, revision: number, beforeMs: number) {
+  const next = kiosk.until(newer(revision));
+  await Promise.all([
+    next,
+    (async () => {
+      await vi.advanceTimersByTimeAsync(beforeMs);
+      // Wait for due scheduler work. If it published early, let SSE render it while time is still frozen.
+      const { node, instance } = await database.nodes.run(() => database.scenes.scheduleDisplay(address));
+      if (node.assignments?.find((assignment) => assignment.instance === instance)?.revision !== revision) await next;
+      expect(kiosk.revision(), 'revision one millisecond before the boundary').toBe(revision);
+      await vi.advanceTimersByTimeAsync(1);
+    })(),
+  ]);
+  expect(kiosk.revision(), 'revision at the boundary').toBe(revision + 1);
+  return revision + 1;
+}
+
+async function checkPlaylist(kiosk: Kiosk, wall: Wall, database: Database, initialRevision: number) {
   const first = await kiosk.until((state) => newer(initialRevision)(state) && state.display?.data?.length === 2);
   expect(kiosk.text('.column-2')).toContain('12.5');
   expect(kiosk.text('.column-3 .big-number')).toBe((123_000).toLocaleString());
   expect(wall.requests).toEqual({ weather: 1, youtube: 1 });
-  await vi.advanceTimersByTimeAsync(1999);
-  expect(kiosk.text('.column-3 .text')).toBe('YouTube subscribers (rounded)');
-  await vi.advanceTimersByTimeAsync(1);
-  const done = await kiosk.until(newer(first.display!.sceneRev));
+  const done = await checkBoundary(kiosk, database, first.display!.sceneRev, 1999);
   expect(kiosk.text('.column-2')).toBe('Countdown wall');
   expect(kiosk.text('output')).toBe('5 s');
   await vi.advanceTimersByTimeAsync(5000);
   await wall.completed;
   expect(kiosk.text('output')).toBe('0 s');
-  await vi.advanceTimersByTimeAsync(999);
-  expect(kiosk.text('.column-2')).toBe('Countdown wall');
-  await vi.advanceTimersByTimeAsync(1);
-  const expression = await kiosk.until(newer(done.display!.sceneRev));
+  const expression = await checkBoundary(kiosk, database, done, 999);
   expect(kiosk.text('.column-2')).toContain('12.5');
   expect(wall.requests).toEqual({ weather: 1, youtube: 1 });
-  await vi.advanceTimersByTimeAsync(2999);
-  expect(kiosk.text('.column-2')).toContain('12.5');
-  await vi.advanceTimersByTimeAsync(1);
-  const last = await kiosk.until(newer(expression.display!.sceneRev));
+  const last = await checkBoundary(kiosk, database, expression, 2999);
   expect(kiosk.text('.column-2')).toBe('Countdown wall');
   expect(kiosk.text('output')).toBeUndefined();
-  return last.display!.sceneRev;
+  return last;
 }
 
 async function checkGap(kiosk: Kiosk, wall: Wall, revision: number) {
