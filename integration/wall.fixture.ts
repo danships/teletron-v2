@@ -1,0 +1,187 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { createConnection } from '../apps/hub/node_modules/mysql2/promise.js';
+import { Window } from '../apps/node/node_modules/happy-dom/lib/index.js';
+import { expect } from 'vitest';
+import { parseTestDatabaseUrl } from '../apps/hub/integration/test-database-url.js';
+import { configureSources } from '../apps/hub/src/config/sources.js';
+import { startControlServer } from '../apps/hub/src/control/control-server.js';
+import { createDatabase } from '../apps/hub/src/db/database.js';
+import { executeCommand } from '../apps/hub/src/nodes/node-commands.js';
+import { createSessionServer } from '../apps/hub/src/sessions/websocket-server.js';
+import type { RenderState } from '../apps/node/src/renderer/render-state.js';
+import { renderScene } from '../apps/node/src/renderer/scene-renderer.js';
+import { nextState, readStates } from '../apps/node/src/renderer/sse.fixture.js';
+
+const noop = () => {};
+export const listen = async (server: Server, port = 0) => {
+  await new Promise<void>((resolve, reject) => server.once('error', reject).listen(port, '127.0.0.1', resolve));
+  return (server.address() as AddressInfo).port;
+};
+export const close = (server: Server) => new Promise<void>((resolve) => server.close(() => resolve()));
+
+export async function openKiosk(
+  port: number,
+  browser?: (document: Document, origin: string) => Promise<(state: RenderState) => void>
+) {
+  const origin = `http://127.0.0.1:${port}`;
+  const page = await fetch(origin);
+  const window = new Window();
+  window.document.body.innerHTML = await page.text();
+  const root = window.document.querySelector('main') as unknown as HTMLElement;
+  expect(root).toBeTruthy();
+  const response = await fetch(`${origin}/events`, { signal: AbortSignal.timeout(10_000) });
+  expect(response.headers.get('content-type')).toContain('text/event-stream');
+  if (!response.body) throw new Error('Missing renderer events');
+  const stream = readStates(response.body);
+  const states: RenderState[] = [];
+  let stop = noop;
+  const render = browser
+    ? await browser(root.ownerDocument, origin)
+    : (state: RenderState) => {
+        stop();
+        stop = renderScene(root, state);
+      };
+  return {
+    states,
+    text: (selector: string) => root.querySelector(selector)?.textContent,
+    until: async (predicate: (state: RenderState) => boolean) => {
+      while (true) {
+        const state = (await nextState(stream)) as RenderState;
+        states.push(state);
+        render(state);
+        if (predicate(state)) return state;
+      }
+    },
+    close: async () => {
+      stop();
+      if (browser) render({ type: 'complete', revision: 0, offline: true });
+      await stream.return(undefined);
+      await window.close();
+    },
+  };
+}
+
+async function providerFixture(cleanup: AsyncDisposableStack) {
+  const key = randomUUID();
+  let count = '123000';
+  const requests = { weather: 0, youtube: 0 };
+  const provider = createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://fixture');
+    response.setHeader('content-type', 'application/json');
+    if (url.pathname === '/v1/forecast') {
+      requests.weather++;
+      return response.end(
+        JSON.stringify({
+          current: {
+            temperature_2m: 12.5,
+            apparent_temperature: 9,
+            weather_code: 61,
+            time: Math.floor(Date.now() / 1000),
+          },
+        })
+      );
+    }
+    if (url.searchParams.get('key') !== key) return response.writeHead(403).end();
+    requests.youtube++;
+    response.end(JSON.stringify({ items: [{ statistics: { subscriberCount: count, hiddenSubscriberCount: false } }] }));
+  });
+  cleanup.adopt(provider, close);
+  const providerPort = await listen(provider);
+  const fetchProvider: typeof fetch = (input, options) => {
+    const url = new URL(String(input));
+    return fetch(`http://127.0.0.1:${providerPort}${url.pathname}${url.search}`, options);
+  };
+  return { key, requests, fetchProvider, updateCount: () => (count = '124000') };
+}
+
+function startWallControl(
+  socket: string,
+  database: Awaited<ReturnType<typeof createDatabase>>,
+  hub: ReturnType<typeof createSessionServer>
+) {
+  return startControlServer(
+    socket,
+    database.nodes,
+    async (id) => {
+      hub.registry.closeByTokenId(id, 4002);
+    },
+    { scenes: database.scenes, schedules: hub.schedules }
+  );
+}
+
+export async function stack(cleanup: AsyncDisposableStack, sourceIntervalMs?: number) {
+  const base = parseTestDatabaseUrl(process.env['DATABASE_URL']);
+  const directory = await mkdtemp(path.join(tmpdir(), 'teletron-wall-'));
+  cleanup.defer(() => rm(directory, { recursive: true, force: true }));
+  const { key, requests, fetchProvider, updateCount } = await providerFixture(cleanup);
+  const admin = cleanup.adopt(await createConnection(base), (connection) => connection.end());
+  const schema = `teletron_test_${randomUUID().replaceAll('-', '')}`;
+  const url = new URL(base);
+  url.pathname = `/${schema}`;
+  cleanup.defer(async () => {
+    await admin.query('DROP DATABASE IF EXISTS ??', [schema]);
+  });
+  await admin.query('CREATE DATABASE ??', [schema]);
+  const logs: unknown[] = [];
+  const completed = Promise.withResolvers<void>();
+  let runningHub = new AsyncDisposableStack();
+  cleanup.defer(() => runningHub.disposeAsync());
+  let hubPort = 0;
+  const controlSocket = path.join(directory, 'hub.sock');
+  return {
+    directory,
+    key,
+    logs,
+    requests,
+    controlSocket,
+    updateCount,
+    hubPort: () => hubPort,
+    async startHub(withControl = false) {
+      await using startup = new AsyncDisposableStack();
+      const database = startup.adopt(await createDatabase(url.href), (database) => database.close());
+      const sources = await configureSources(
+        database.scenes,
+        {
+          WEATHER_LATITUDE: '52',
+          WEATHER_LONGITUDE: '5',
+          YOUTUBE_API_KEY: key,
+          YOUTUBE_CHANNEL_ID: 'fixture-channel',
+        },
+        { weather: fetchProvider, youtube: fetchProvider }
+      );
+      const hub = createSessionServer(database.nodes, {
+        scenes: database.scenes,
+        sources: sourceIntervalMs ? sources.map((source) => ({ ...source, intervalMs: sourceIntervalMs })) : sources,
+        log: (entry) => logs.push(entry),
+        onSceneDone: () => completed.resolve(),
+      });
+      startup.defer(() => hub.close());
+      hubPort = await listen(hub.http, hubPort);
+      if (withControl) {
+        const control = await startWallControl(controlSocket, database, hub);
+        startup.defer(() => control.close());
+      }
+      runningHub = startup.move();
+      return database;
+    },
+    stopHub: () => runningHub.disposeAsync(),
+    completed: completed.promise,
+  };
+}
+
+export const cache = (directory: string) => readFile(path.join(directory, 'display-cache.json'), 'utf8');
+
+export async function pairDisplay(database: Awaited<ReturnType<typeof createDatabase>>, name: string) {
+  const paired = await executeCommand(
+    { type: 'node.create', name, grants: [{ type: 'display:web', instance: 'hdmi', scope: 'local' }] },
+    database.nodes,
+    async () => {}
+  );
+  if (!paired.ok || !('token' in paired)) throw new Error('Could not pair display');
+  return paired;
+}

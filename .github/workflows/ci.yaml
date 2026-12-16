@@ -77,4 +77,6 @@ jobs:
       - name: Wall display and schedule acceptance
         env:
           DATABASE_URL: mysql://root:teletron-ci-fixture@127.0.0.1:${{ job.services.mysql.ports[3306] }}/teletron_test
-        run: pnpm exec vitest run --config apps/hub/integration/vitest.config.ts integration/first-display.test.ts apps/hub/integration/schedule.test.ts
+        run: >-
+          pnpm exec vitest run --config apps/hub/integration/vitest.config.ts
+          integration/first-display.test.ts integration/scheduled-wall.test.ts apps/hub/integration/schedule.test.ts

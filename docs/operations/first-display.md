@@ -103,6 +103,21 @@ pnpm --filter @teletron/hub schedule-cli /absolute/path/to/schedule.json
 The command prints the address and saved version ID. The display continues
 showing its assigned scene.
 
+Enable the saved schedule for the paired display to start the current window or
+show its fallback. To return to static operation, disable it using the scene ID
+and version ID printed when you saved the intended static scene.
+
+```sh
+pnpm --filter @teletron/hub schedule-cli enable wall-pi/hdmi
+pnpm --filter @teletron/hub schedule-cli disable wall-pi/hdmi '<static-scene-id>' '<static-version-id>'
+```
+
+Saving the first schedule that uses a `done` duration makes the hub deployment
+forward-only. Older hub builds cannot read the persisted duration variant.
+Disabling the schedule restores the static wall but keeps the saved schedule,
+so it cannot make a binary downgrade safe. Recover with a compatible hub build
+and use the disable command if the wall needs to go back to a static scene.
+
 ## Caddy and Raspberry Pi
 
 Point the hub hostname's DNS at the server and let Caddy terminate TLS. With
@@ -154,6 +169,41 @@ the pinned scene and supply positive `minMs` and `maxMs` bounds. The selected
 module displays a five-second countdown when the kiosk is online at the
 loopback URL above. The hub holds the entry until its minimum and uses the
 maximum if the countdown cannot report completion or the node negotiates 1.0.
+
+### Scheduled wall acceptance
+
+The automated MySQL suite uses disposable data, loopback provider fixtures, a
+controlled clock, a paired node and DOM assertions from the node's SSE stream.
+Run it on Linux with Node.js 24 and a disposable MySQL 8.4 server. Set
+`DATABASE_URL` to a test database with permission to create and drop fixture
+schemas.
+
+```sh
+pnpm build
+pnpm exec vitest run --config apps/hub/integration/vitest.config.ts integration/scheduled-wall.test.ts
+```
+
+Physical sign-off requires a paired test Pi, an authorized test hub behind Caddy
+and non-production provider settings. Record the deployed revision, time zone,
+wall states and observations without credentials or full provider request URLs.
+
+1. Connect the Pi over the Caddy `wss://` route and open the loopback Chromium
+   kiosk. Confirm TLS, pairing and the clock, weather and rounded subscriber
+   count on the HDMI display.
+2. Stage two visibly distinct scenes and a clock fallback. Save a schedule
+   with near-term windows in the test zone. Confirm saving preserves the static
+   scene. Enable it and observe the fixed, expression and completion advances,
+   a skipped entry and the clock during a gap. Confirm provider refresh stops
+   when its final visible subscriber disappears.
+3. Stop the test hub and restart the Pi node using its existing state directory.
+   Observe the cached scene and offline marker, and check that the clock ticks.
+   Restart the hub after a window change. Observe the current scene before the
+   marker clears, and check the delivery revisions increase on scene changes.
+4. Disable the schedule and confirm the chosen static scene returns.
+
+Physical Pi/Caddy observations are pending. CI and the public preview provide
+automated evidence. The preview serves a static fixture over its public
+listener and leaves the loopback completion callback disabled.
 
 - If the hub fails to start, check MySQL access and the control socket directory's
   owner and permissions. An assigned wall scene requires both provider settings.
