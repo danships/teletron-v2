@@ -30,7 +30,7 @@ History lists newest first with `limit` default 20 and range 1–50, and optiona
 | `node-cli`                    | `revoke NODE_ID TOKEN_ID`             | `v1_node_revoke`                                                                           |
 | `scene-cli`                   | `NAME NODE_ID INSTANCE FILE`          | `v1_scene_apply`, pass parsed scene object and expected revision from display status       |
 | `scene-cli`                   | `--stage NAME NODE_ID INSTANCE FILE`  | `v1_scene_stage`, pass parsed scene object                                                 |
-| `schedule-cli`                | `FILE`                                | `v1_schedule_apply`, pass UTF-8 JSON text                                                  |
+| `schedule-cli`                | `FILE`                                | `v1_schedule_apply`, pass JSON, expected candidate ID or null, and a request UUID          |
 | `schedule-cli`                | `enable ADDRESS`                      | `v1_schedule_enable`, pass saved candidate ID                                              |
 | `schedule-cli`                | `disable ADDRESS SCENE_ID VERSION_ID` | `v1_schedule_disable`, pass explicit static pin and expected active ID from display status |
 | Preview seed                  | IPC create and apply                  | Private in-process fixture on isolated SQLite                                              |
