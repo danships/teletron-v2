@@ -42,11 +42,11 @@ Follow the [numbered implementation plans](003-mcp-control-plane/README.md). Wri
 
 - [ ] **AT-MCP01:** Agent issue, list, rotate and revoke survive restart and expose no stored secret. At most one token per agent is valid, and zero are valid after revocation. Node and agent tokens cannot cross boundaries.
 - [ ] **AT-MCP02:** Codex CLI initializes, discovers and calls tools over the authenticated public Caddy HTTPS route with a test bearer. Invalid origin, credentials, method, media, version, framing and size fail safely without disturbing `/ws`, including IPv4 and IPv6 loopback upgrades.
-- [ ] **AT-MCP03:** MCP creates, reissues and revokes node credentials with existing grants and live disconnect behavior. Redacted discovery supports recovery if an issuance response is lost.
-- [ ] **AT-MCP04:** Scene preview is read-only and writes preserve target, frame and provider validation, immutable IDs, attribution and monotonic display revision. History and rollback respect pins and stale-state guards.
+- [ ] **AT-MCP03:** MCP creates, reissues and revokes node credentials with existing grants and live disconnect behavior. Interrupted issuance recovery handles zero active credentials and preserves any unrelated replacement. Report unknown revocation commit separately from confirmed revocation with failed session close.
+- [ ] **AT-MCP04:** Scene preview is read-only and writes preserve target, frame and provider validation, immutable IDs, attribution and monotonic display revision. Competing static applies conflict on stale revision. Name lookup includes retained unassigned scenes. An already committed rollback reconciles against the current assignment without creating another version.
 - [ ] **AT-MCP05:** Schedule preview validates config, CEL and pins read-only. Save stays pending, enable checks the intended candidate, disable restores the explicit static pin and rollback stages an attributed copy.
 - [ ] **AT-MCP06:** An upgraded hub loads pre-Slice-3 data without migration or re-pairing. The existing renderer, lazy sources, offline cache, schedule fallback, fixed/CEL/done behavior and reconnect remain covered end to end.
-- [ ] **AT-MCP07:** All eight legacy commands have operational replacements, preview still starts, and the final build and deployment have no temporary pairing, scene or schedule CLI/IPC dependency. The cutover drill preserves data and exercises transport shutdown and compatible recovery.
+- [ ] **AT-MCP07:** All eight legacy commands have operational replacements, preview still starts, and the final build and deployment have no temporary pairing, scene or schedule CLI/IPC dependency. One end-to-end rehearsal on the IPC-free build contains MCP, restores authenticated access on a verified compatible build and uses it to return the wall to its saved static pin.
 
 ## Non-goals
 

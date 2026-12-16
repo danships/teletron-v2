@@ -19,16 +19,16 @@ Add an opt-in MCP transport to the existing hub HTTP listener. Prove the client 
 
 ## Implementation Steps
 
-1. [ ] Cover `initialize`, initialized notification, `ping` and empty `tools/list` with the SDK client and test malformed HTTP separately. Round-trip node upgrades on IPv4 and IPv6 loopback with MCP enabled and disabled, plus public WSS through Caddy.
+1. [ ] Cover `initialize`, initialized notification, `ping` and empty `tools/list` with the SDK client and test malformed HTTP separately. Connect an authenticated development node at `ws://127.0.0.1:<port>/ws` and `ws://[::1]:<port>/ws` with MCP enabled and disabled. Verify that public `wss://<test-caddy-host>/ws` still connects through Caddy.
 2. [ ] Wire `config/mcp.ts` and `mcp/http-handler.ts` through hub startup and the WebSocket server. With `HUB_MCP_ENABLED=true`, bind the shared listener to `127.0.0.1` and a `/ws` listener on `::1` at the same port with one registry. Close both on bind failure. Preserve MCP-off startup and the existing node protocol. Caddy proxies exact `/mcp` and `/ws` to IPv4 loopback, preserving the public Host. Require exact `HUB_MCP_HOST` for MCP and ignore forwarded identity headers.
 3. [ ] Authenticate before reading the body. Project only the stable agent ID into a per-request SDK handler. Reject browser Origins in v1. Use a 1 MiB streamed body cap, 10 s body deadline and 16 concurrent MCP requests including auth. Destroy/drain rejected bodies without starting tools. Shut off admission, close incomplete requests, drain accepted domain operations, then close listeners and DB.
 4. [ ] Run Codex CLI acceptance below, verify the upstream is unreachable remotely over both IP families and run `pnpm check`.
 
 ## Codex CLI acceptance
 
-The [OpenAI Codex CLI MCP docs](https://learn.chatgpt.com/docs/extend/mcp?surface=cli#streamable-http-servers) document `url` and `bearer_token_env_var` for Streamable HTTP in `config.toml`. Configure `[mcp_servers.teletron]` with `url = "https://<test-caddy-host>/mcp"` and `bearer_token_env_var = "TELETRON_MCP_TOKEN"`. Supply a non-production bearer in the local CLI process environment.
+OpenAI documents `url` and `bearer_token_env_var` for Codex CLI's Streamable HTTP configuration. In `config.toml`, set `[mcp_servers.teletron]` with `url = "https://<test-caddy-host>/mcp"` and `bearer_token_env_var = "TELETRON_MCP_TOKEN"`. Supply a non-production bearer in the local CLI process environment. [OpenAI Docs](https://learn.chatgpt.com/docs/extend/mcp?surface=cli#streamable-http-servers)
 
-Runtime acceptance is pending. From off-host against isolated Caddy and disposable data, record Codex CLI version, hub SHA, exact route and sanitized config. Verify TLS, initialize at 2025-11-25 and discovery (empty in S3-PR2), and reject missing and revoked bearers. When S3-PR3 adds tools, repeat discovery and invoke `v1_nodes_list` from Codex CLI. Retain sanitized protocol, tool and status evidence with no credentials, headers, raw traces or production data. SDK-client results and OpenAI documentation cannot establish this run.
+Runtime acceptance is pending. From a separate machine against isolated Caddy and disposable data, record `codex --version`, the hub SHA, exact HTTPS route and sanitized config. Verify TLS with certificate validation enabled, initialization at 2025-11-25 and discovery (empty in S3-PR2). Repeat from fresh CLI processes with the bearer unset and with a revoked test bearer. Record the server rejection status and confirm discovery fails in both cases. When S3-PR3 adds tools, repeat authenticated discovery and invoke `v1_nodes_list` from Codex CLI. Retain only sanitized protocol, tool and status evidence. SDK-client checks and configuration documentation are separate evidence.
 
 ## Acceptance Tests Covered
 
