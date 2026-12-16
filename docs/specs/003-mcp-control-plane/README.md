@@ -1,6 +1,6 @@
 # Slice 3 PR instructions
 
-These tickets expand [Spec 003](../003-mcp-control-plane.md). Approval of the parent covers the protected hub schema change in S3-PR1 and the planned work below. Resolve the named design decisions before implementation. Copy the relevant ticket into the PR description, write acceptance tests first, and run targeted verification and `pnpm check` at each step. S3-PR10 starts only after all replacement tooling and tests pass.
+These tickets expand [Spec 003](../003-mcp-control-plane.md). Approval of the parent covers the protected hub schema change in S3-PR1 and the planned work below. Copy the relevant ticket into the PR description, write acceptance tests first, and run targeted verification and `pnpm check` at each step. S3-PR10 starts only after all replacement tooling and tests pass.
 
 | PR  | Plan                                                            | Depends on    | Acceptance tests   |
 | --- | --------------------------------------------------------------- | ------------- | ------------------ |
@@ -28,7 +28,7 @@ History lists newest first with `limit` default 20 and range 1–50, and optiona
 | `node-cli`                    | `create NAME GRANTS_JSON`             | `v1_node_create`                                                                           |
 | `node-cli`                    | `issue-token NODE_ID GRANTS_JSON`     | `v1_node_issue_token`                                                                      |
 | `node-cli`                    | `revoke NODE_ID TOKEN_ID`             | `v1_node_revoke`                                                                           |
-| `scene-cli`                   | `NAME NODE_ID INSTANCE FILE`          | `v1_scene_apply`, pass parsed scene object                                                 |
+| `scene-cli`                   | `NAME NODE_ID INSTANCE FILE`          | `v1_scene_apply`, pass parsed scene object and expected revision from display status       |
 | `scene-cli`                   | `--stage NAME NODE_ID INSTANCE FILE`  | `v1_scene_stage`, pass parsed scene object                                                 |
 | `schedule-cli`                | `FILE`                                | `v1_schedule_apply`, pass UTF-8 JSON text                                                  |
 | `schedule-cli`                | `enable ADDRESS`                      | `v1_schedule_enable`, pass saved candidate ID                                              |

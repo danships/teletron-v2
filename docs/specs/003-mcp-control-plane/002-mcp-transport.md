@@ -19,10 +19,16 @@ Add an opt-in MCP transport to the existing hub HTTP listener. Prove the client 
 
 ## Implementation Steps
 
-1. [ ] Add transport acceptance tests using the SDK client with explicit bearer headers plus raw malformed HTTP tests. Cover `initialize`, initialized notification, `ping` and empty `tools/list`. Include existing `/ws` round-trip while enabled and disabled.
-2. [ ] Add `config/mcp.ts` and `mcp/http-handler.ts`. Wire the existing HTTP listener through `index.ts` and `sessions/websocket-server.ts`. `HUB_MCP_ENABLED=true` opts in and binds the shared listener to IPv4 loopback. Keep `/ws` upgrade behavior. Require an exact `HUB_MCP_HOST` authority on MCP requests and verify it against the Host header. Configure the Caddy HTTPS site to preserve that authority on exact `/mcp` and retain `/ws`. Keep the upstream port private and ignore forwarded identity headers.
+1. [ ] Cover `initialize`, initialized notification, `ping` and empty `tools/list` with the SDK client and test malformed HTTP separately. Round-trip node upgrades on IPv4 and IPv6 loopback with MCP enabled and disabled, plus public WSS through Caddy.
+2. [ ] Wire `config/mcp.ts` and `mcp/http-handler.ts` through hub startup and the WebSocket server. With `HUB_MCP_ENABLED=true`, bind the shared listener to `127.0.0.1` and a `/ws` listener on `::1` at the same port with one registry. Close both on bind failure. Preserve MCP-off startup and the existing node protocol. Caddy proxies exact `/mcp` and `/ws` to IPv4 loopback, preserving the public Host. Require exact `HUB_MCP_HOST` for MCP and ignore forwarded identity headers.
 3. [ ] Authenticate before reading the body. Project only the stable agent ID into a per-request SDK handler. Reject browser Origins in v1. Use a 1 MiB streamed body cap, 10 s body deadline and 16 concurrent MCP requests including auth. Destroy/drain rejected bodies without starting tools. Shut off admission, close incomplete requests, drain accepted domain operations, then close listeners and DB.
-4. [ ] Verify the named client over Caddy HTTPS with a fixture token, direct public upstream failure and no change to WSS. Document the client config and run `pnpm check`.
+4. [ ] Run Codex CLI acceptance below, verify the upstream is unreachable remotely over both IP families and run `pnpm check`.
+
+## Codex CLI acceptance
+
+The [OpenAI Codex CLI MCP docs](https://learn.chatgpt.com/docs/extend/mcp?surface=cli#streamable-http-servers) document `url` and `bearer_token_env_var` for Streamable HTTP in `config.toml`. Configure `[mcp_servers.teletron]` with `url = "https://<test-caddy-host>/mcp"` and `bearer_token_env_var = "TELETRON_MCP_TOKEN"`. Supply a non-production bearer in the local CLI process environment.
+
+Runtime acceptance is pending. From off-host against isolated Caddy and disposable data, record Codex CLI version, hub SHA, exact route and sanitized config. Verify TLS, initialize at 2025-11-25 and discovery (empty in S3-PR2), and reject missing and revoked bearers. When S3-PR3 adds tools, repeat discovery and invoke `v1_nodes_list` from Codex CLI. Retain sanitized protocol, tool and status evidence with no credentials, headers, raw traces or production data. SDK-client results and OpenAI documentation cannot establish this run.
 
 ## Acceptance Tests Covered
 

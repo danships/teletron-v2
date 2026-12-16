@@ -19,10 +19,10 @@ Expose pairing and safe discovery through the existing node commands and registr
 
 ## Implementation Steps
 
-1. [ ] Write cross-ingress MySQL tests for name collision, one active credential, grant enforcement, one-time return, revoked reconnect and live disconnect.
+1. [ ] Test cross-ingress name collision, one active credential, grants, one-time return, revoked reconnect and live disconnect in MySQL. Inject a lost issue response with no active token and with a concurrent replacement. Inject revoke commit ambiguity and a confirmed revoke followed by a close failure.
 2. [ ] Move pairing contracts out of IPC framing into `nodes/node-commands.ts` and a hub-local schema module. Preserve `NodeRepository.run` ownership. Pass actor explicitly, map errors into each transport and return token ID from the same commit.
 3. [ ] Add `mcp/node-tools.ts` with bounded discovery from node grants and current registry readiness. Include granted but offline display addresses. Reuse `closeByTokenId` and preserve revocation if disconnect verification fails. Log actor and safe node/token IDs.
-4. [ ] Exercise create, attach, revoke, failed old-token reconnect and issue using the MCP test client. Run `pnpm check`.
+4. [ ] Exercise create, attach, revoke, failed old-token reconnect and issue with the MCP test client. Complete the [Codex CLI tool call](002-mcp-transport.md#codex-cli-acceptance) and run `pnpm check`.
 
 ## Acceptance Tests Covered
 
@@ -30,7 +30,9 @@ Expose pairing and safe discovery through the existing node commands and registr
 
 ## Edge Cases & Error Handling
 
-If issuance response is lost, find the node by name and active token ID, revoke that token and issue a new one. On unconfirmed disconnect, reconcile the local registry or restart the hub while leaving the stored credential revoked.
+After a lost create/issue response, discover by name. Create if absent, or issue directly if the node has no active token. A concurrent issue conflicts in the writer queue. Revoke and reissue only if independent evidence identifies the exact token from the interrupted request and it is still active. Otherwise stop for operator reconciliation and leave the active credential alone. Discovery alone gives current state.
+
+If revoke persistence is ambiguous, read back the exact token. If commit status remains unknown, return `outcome_unknown` and reconcile discovery before retry. A confirmed revoke with failed or unverified session close returns `revoked:true,sessionClosed:false`. Report these outcomes distinctly in audit. For a confirmed revoke, verify absence of the session or have the operator reconcile the registry or restart the hub. The token must fail reconnect even if the close failed.
 
 ## Security Considerations
 

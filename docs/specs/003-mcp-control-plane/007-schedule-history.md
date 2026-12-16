@@ -22,7 +22,7 @@ Add optional UUID `restored_from_version_id` to `scheduleVersionSchema` in `sche
 
 ## Implementation Steps
 
-1. [ ] Test restart and concurrent candidate changes, inactive historical restoration, missing pins, immutable source/active version, no activation, provenance and retention of referenced scene pins.
+1. [ ] Test restart, candidate races, missing pins, immutable source and active records, provenance, explicit enable and referenced scene retention. Verify a rollback append can age an unreferenced completion version older than 30 days out of the newest 20.
 2. [ ] Read and project the per-address record and use the shared history pagination. In `schedule-command.ts`, reuse the queued CEL and pin validation path for rollback. Require the candidate ID to match and source ID to belong to that address. Append the new candidate even when config is equal. Save one node document, retaining the active version, candidate, last 20 and recent history.
 3. [ ] Register history and rollback on `mcp/schedule-tools.ts`; then verify explicit enable, disabled static recovery and rejection of the old candidate. Run `pnpm check`.
 
@@ -32,7 +32,7 @@ Add optional UUID `restored_from_version_id` to `scheduleVersionSchema` in `sche
 
 ## Edge Cases & Error Handling
 
-On a lost response, inspect the candidate and provenance before retrying. Old candidate IDs conflict. Restoring a fixed version leaves newer completion variants in retained history and does not permit a downgrade.
+On a lost response, inspect the candidate and provenance before retrying. Old candidate IDs conflict. A rollback append may prune an unreferenced completion version outside the newest 20 and older than 30 days. Recovery stays forward-only after the first done save, even if those versions later expire.
 
 ## Security Considerations
 

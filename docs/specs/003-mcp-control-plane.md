@@ -20,7 +20,7 @@ An authenticated agent can pair a web display and validate, stage, publish and r
 
 ### Control and security
 
-Serve stateless Streamable HTTP behind Caddy TLS on the existing hub server, disabled by default until cutover. Clients supply an explicit agent bearer on every request. Give each trusted agent the full Slice 3 tool set. Keep agent token administration on the host. A node token cannot authenticate as an agent or vice versa. Log the authenticated actor, operation, safe IDs and outcome. Treat node pairing responses as secrets in MCP clients. Prohibit token, hash, spec body, expression, source value and raw exception logging.
+Dan's decisions are recorded in Orca item 66, event `e1229`. Codex is the first client, with Codex CLI as the acceptance client. Serve stateless Streamable HTTP on public Caddy HTTPS at exact `/mcp`, disabled by default until cutover. Each trusted agent preconfigures its own bearer and sends it on every request. Each has the full Slice 3 tool set. Administer agent credentials only on the host during a brief hub outage, with one exclusive lock shared by the hub and maintenance command. A node token cannot authenticate as an agent or vice versa. Log the authenticated actor, operation, safe IDs and outcome. Treat node pairing responses as secrets in MCP clients. Prohibit token, hash, spec body, expression, source value and raw exception logging.
 
 Tool names start with `v1_`. Changes that break clients get a new tool namespace. Existing wire scene and schedule schemas describe v1 documents; validate against those exact schemas plus current domain checks. Use closed tool inputs, bounded transport and sanitized JSON-RPC or tool errors. Repeat checks on writes. A successful write acknowledges durable state, while the existing node delivery and resync paths reconcile the wall.
 
@@ -28,11 +28,11 @@ Tool names start with `v1_`. Changes that break clients get a new tool namespace
 
 Version actual spec changes and attribute them to the authenticated agent. Use `local-control` for interim IPC writes and report missing legacy scene authors as unknown. Reuse identical ordinary retries where the current logic already does so. Keep the newest 20 versions, all within 30 days and all referenced versions, including every scene pin in retained schedules. Rollback appends a copy of a retained version with a new ID, timestamp, actor and source ID. Scene rollback assigns it to a static display. Schedule rollback saves a candidate which must be explicitly enabled. Check expected target state in the same writer queue as persistence.
 
-Preview is a structured, non-writing scene/layout or schedule/window plan. It reports target eligibility and constraints without changing the displayed scene, starting timers or fetching source data. CEL compile/type validation uses the existing bounded worker. Dynamic eligibility and done timing remain runtime-dependent. The tool and error contracts are in the [PR plans](003-mcp-control-plane/README.md).
+Dan approved read-only structured preview and append-only rollback with explicit enable after schedule restore in the same event. Preview reports scene/layout or schedule/window eligibility and constraints without changing the display, starting timers or fetching source data. CEL compile/type validation uses the existing bounded worker. Dynamic eligibility and done timing remain runtime-dependent. The tool and error contracts are in the [PR plans](003-mcp-control-plane/README.md).
 
 ### Cutover
 
-Keep one writer and rehearse the replacement on a test hub before exposing it. Back up the database and record the software build, current revisions and active/candidate references. No bulk import, credential migration or Pi re-pairing is required. Move procedures and preview/test callers to their replacements before removing IPC. Disable exposure at Caddy or the hub flag if the agent path fails. Restore static display through `v1_schedule_disable` when needed. After first saving a `done` schedule, recover with a compatible build and preserve stored versions. Disabling a schedule leaves that variant in storage and cannot make an older binary compatible.
+Keep one writer and rehearse the replacement on a test hub before exposing it. Back up the database and record the software build, current revisions and active/candidate references. No bulk import, credential migration or Pi re-pairing is required. Move procedures and preview/test callers before removing IPC. If the agent path fails, the host operator contains MCP, restores and verifies authenticated MCP on a compatible build, then can recover the saved static pin with `v1_schedule_disable`. Require an end-to-end rehearsal on the IPC-free build. After first saving a `done` schedule, recover forward with a build proven to read and preserve stored completion and provenance records. Normal retention still applies.
 
 ## PR Plan
 
@@ -40,8 +40,8 @@ Follow the [numbered implementation plans](003-mcp-control-plane/README.md). Wri
 
 ## Acceptance Tests
 
-- [ ] **AT-MCP01:** Agent issue, list, rotate and revoke survive restart, expose no stored secret and preserve one valid token per agent. Node and agent tokens cannot cross boundaries.
-- [ ] **AT-MCP02:** An approved client initializes, discovers and calls tools over authenticated HTTPS. Invalid origin, credentials, method, media, version, framing and size fail safely without disturbing `/ws`.
+- [ ] **AT-MCP01:** Agent issue, list, rotate and revoke survive restart and expose no stored secret. At most one token per agent is valid, and zero are valid after revocation. Node and agent tokens cannot cross boundaries.
+- [ ] **AT-MCP02:** Codex CLI initializes, discovers and calls tools over the authenticated public Caddy HTTPS route with a test bearer. Invalid origin, credentials, method, media, version, framing and size fail safely without disturbing `/ws`, including IPv4 and IPv6 loopback upgrades.
 - [ ] **AT-MCP03:** MCP creates, reissues and revokes node credentials with existing grants and live disconnect behavior. Redacted discovery supports recovery if an issuance response is lost.
 - [ ] **AT-MCP04:** Scene preview is read-only and writes preserve target, frame and provider validation, immutable IDs, attribution and monotonic display revision. History and rollback respect pins and stale-state guards.
 - [ ] **AT-MCP05:** Schedule preview validates config, CEL and pins read-only. Save stays pending, enable checks the intended candidate, disable restores the explicit static pin and rollback stages an attributed copy.
@@ -58,10 +58,9 @@ Source and module authoring beyond current scene composition, rules/events/overl
 - **Stateless JSON and structured preview** — keep the node renderer out of MCP. Revisit streaming or rendered preview when a later slice needs it.
 - **Host-only credential maintenance** — agent credential changes require a brief hub maintenance window. Revisit if operational need justifies live administration.
 
-## Open decisions and evidence
+## Pending acceptance evidence
 
-| Owner               | Decision or evidence                                                                                                                                                                                                                                                                           | Needed before          |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| Dan                 | Approve the proposed owner-only maintenance window and exclusive service lock, and name the first agent client and intended network exposure. Verify the client can send a static bearer to a remote Streamable HTTP endpoint. The token model follows ADR-033 and uses preconfigured clients. | S3-PR1 and S3-PR2      |
-| Dan                 | Approve structured preview and append-only rollback semantics, including explicit schedule activation and current-state guards. Existing persisted candidate and active pointers support this split.                                                                                           | S3-PR4 through S3-PR7  |
-| Development and Dan | Record the still-unverified physical Slice 2 Pi/Caddy sign-off with a test hub and non-production credentials. PR #30 fixture evidence remains valid. Repeat the MCP-driven wall drill at cutover.                                                                                             | Physical wall sign-off |
+| Owner               | Evidence                                                                                                                                              | Needed before          |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| Development         | Record the pending [Codex CLI transport run](003-mcp-control-plane/002-mcp-transport.md#codex-cli-acceptance) and its follow-up tool call.            | Transport and tools    |
+| Development and Dan | Record the still-unverified physical Slice 2 Pi/Caddy sign-off with a test hub and non-production credentials. PR #30 supplies fixture evidence only. | Physical wall sign-off |

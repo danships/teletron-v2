@@ -22,5 +22,5 @@ Propose the official [TypeScript SDK v1.x](https://github.com/modelcontextprotoc
 ## Consequences
 
 - The transport adapter authenticates, bounds requests and maps errors while domain commands retain the single-writer invariants.
-- Preconfigured bearer-capable clients are required. The MCP [OAuth flow](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) is deferred under the ADR-033 token model.
+- Start with Codex CLI over public Caddy HTTPS using a preconfigured per-agent bearer. The MCP [OAuth flow](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) is deferred under ADR-033. The [transport plan](../specs/003-mcp-control-plane/002-mcp-transport.md#codex-cli-acceptance) defines pending runtime evidence.
 - Stateless JSON avoids stream and session lifetime management. Review the decision when subscriptions, long-running work or delegated authorization have a concrete consumer.

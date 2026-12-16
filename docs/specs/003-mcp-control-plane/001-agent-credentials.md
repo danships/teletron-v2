@@ -24,7 +24,7 @@ Add `db/schema/agent.ts` (protected) and register the entity through SuperSave. 
 1. [ ] Add MySQL persistence tests and a deploy-level lock test. Introduce `agents/agent-record.ts` and `agents/agent-repository.ts`. Issue with Node crypto using `ta1_` plus 32 random bytes encoded as base64url. Store only its SHA-256 digest. Reject malformed, unknown, ambiguous and revoked credentials.
 2. [ ] Add `agent-admin` with `issue NAME`, `rotate NAME`, `revoke NAME` and `list`. Rotate atomically replaces the digest, renews token ID and clears revocation. Repeated revoke is a no-op. List returns only identity and lifecycle metadata. Print plaintext once to an interactive protected terminal only, after reading back the committed row.
 3. [ ] Provide Linux VPS service and maintenance wrappers sharing one fixed, owner-only lock inode using util-linux `flock --exclusive --nonblock --no-fork` around both entry points. Both wrappers acquire the lock before DB open. Document installing the wrappers and private lock directory with the hub user and retaining the inode across stopped/restarted processes. Stop and verify the service before first migrating its launcher or running maintenance. Disallow unwrapped prod start in deployment docs. Local fixtures use isolated databases.
-4. [ ] Verify create, rotate, revoke and lost-response recovery using a disposable MySQL DB and two competing wrapper invocations. Run `pnpm check`.
+4. [ ] Verify issue, rotation, revocation and lost-response recovery using disposable MySQL and competing wrapper invocations. Across restart, only the replacement authenticates after rotation and every credential for that agent fails after revocation. Run `pnpm check`.
 
 ## Acceptance Tests Covered
 

@@ -32,7 +32,7 @@ Expose pending save and explicit activation through existing scheduling logic. C
 
 ## Edge Cases & Error Handling
 
-Busy CEL validation and uncertain commits return sanitized errors. Use display status to reconcile pointers/revision. Schedule save does not claim delivery, and disabling does not remove any saved done variant.
+Busy CEL validation and uncertain commits return sanitized errors. Use display status to reconcile pointers/revision. Schedule save does not claim delivery. Disable preserves saved done history subject to normal retention.
 
 ## Security Considerations
 

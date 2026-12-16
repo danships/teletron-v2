@@ -14,7 +14,7 @@ Extend the `scenes.versions` record with optional `actor` (stable agent UUID or 
 
 ## Tool Contracts
 
-All three tools take `{name,nodeId,instance,scene}` with the existing web scene schema.
+Preview and stage take `{name,nodeId,instance,scene}` with the existing web scene schema. Apply also requires `expectedRevision` from display status, using 0 for no static assignment. Ship the status tool with apply.
 
 | Tool               | Result                                                                                     |
 | ------------------ | ------------------------------------------------------------------------------------------ |
@@ -24,9 +24,9 @@ All three tools take `{name,nodeId,instance,scene}` with the existing web scene 
 
 ## Implementation Steps
 
-1. [ ] Test live/offline targets, provider validation, oversized frame, strict schema, scheduled conflict, identical retry and prior rows without actor. Assert preview changes no persistent or live state.
+1. [ ] Test live/offline targets, provider validation, oversized frame, strict schema, scheduled conflict, identical apply at the current revision and legacy rows. Race two distinct applies using the same revision. Assert one wins and the stale writer leaves scene history, assignment and delivery untouched. Assert preview has no side effects.
 2. [ ] In `scenes/scene-repository.ts`, extract read-only preview through the same queued target, provider and serialized frame checks used by writes. Reuse persisted last-known and live receive limits. Return only normalized layout and metadata. Add actor in `scene-record.ts` and save paths. Interim IPC passes `local-control`.
-3. [ ] Register typed scene tools in `mcp/scene-tools.ts`. Save content first, then assignment, then publish. On uncertain assignment write, report it and let existing recovery/replay reread. Confirm stage has no effect on existing static or scheduled wall. Run `pnpm check`.
+3. [ ] Register tools in `mcp/scene-tools.ts` with `v1_display_status` as specified in S3-PR5. Within `nodes.run`, read the current assignment and reject stale revisions with `conflict` before any write. Require the guard at MCP ingress and preserve existing IPC apply during overlap. Save content, then assignment, then publish. Report uncertain assignment writes and reconcile via status and replay. Verify stage leaves the wall untouched and run `pnpm check`.
 
 ## Acceptance Tests Covered
 
@@ -34,7 +34,7 @@ All three tools take `{name,nodeId,instance,scene}` with the existing web scene 
 
 ## Edge Cases & Error Handling
 
-Stage is valid against a scheduled display. Direct apply yields conflict there. Preview can become stale, so writes always revalidate.
+Stage is valid against a scheduled display. Direct apply conflicts there or on a stale revision. Reread status before issuing a new apply. Preview can become stale, so writes always revalidate.
 
 ## Security Considerations
 
