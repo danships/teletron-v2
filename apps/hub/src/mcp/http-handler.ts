@@ -25,14 +25,14 @@ function validateHeaders(request: IncomingMessage, host: string) {
 }
 
 export function createMcpHandler(options: McpOptions, log: Log) {
-  const incomplete = new Set<IncomingMessage>();
+  const incomplete = new Map<IncomingMessage, () => void>();
   const active = new Set<Promise<void>>();
   let stopping = false;
 
-  async function handle(request: IncomingMessage, response: ServerResponse) {
+  async function handle(request: IncomingMessage, response: ServerResponse, cancelled: Promise<void>) {
     const bearer = readBearer(request);
-    const agent = bearer && (await options.authenticate(bearer).catch(() => undefined));
-    if (response.destroyed) return;
+    const agent = bearer && (await Promise.race([options.authenticate(bearer).catch(() => undefined), cancelled]));
+    if (stopping || response.destroyed) return;
     if (!agent) return rejectRequest(response, 401, { 'www-authenticate': 'Bearer' });
     if (request.method !== 'POST') return rejectRequest(response, 405, { allow: 'POST' });
     if (!hasJsonMedia(request)) return rejectRequest(response, 415);
@@ -49,10 +49,16 @@ export function createMcpHandler(options: McpOptions, log: Log) {
       const rejection = validateHeaders(request, options.host);
       if (rejection) return rejectRequest(response, rejection);
       if (stopping || active.size >= admissionLimit) return rejectRequest(response, 503);
-      incomplete.add(request);
-      const task = handle(request, response)
+      let cancel!: () => void;
+      const cancelled = new Promise<void>((resolve) => {
+        cancel = resolve;
+      });
+      incomplete.set(request, cancel);
+      response.once('close', cancel);
+      const task = handle(request, response, cancelled)
         .catch(() => rejectRequest(response, 500))
         .finally(() => {
+          response.off('close', cancel);
           incomplete.delete(request);
           active.delete(task);
         });
@@ -60,7 +66,10 @@ export function createMcpHandler(options: McpOptions, log: Log) {
     },
     close: async () => {
       stopping = true;
-      for (const request of incomplete) request.destroy();
+      for (const [request, cancel] of incomplete) {
+        cancel();
+        request.destroy();
+      }
       await Promise.all(active);
     },
   };

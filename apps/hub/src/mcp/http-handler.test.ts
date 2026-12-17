@@ -7,6 +7,7 @@ import { WebSocket } from 'ws';
 import { fixture, request } from '../sessions/session.fixture.js';
 import { createSessionServer } from '../sessions/websocket-server.js';
 import type { McpOptions } from './http-handler.js';
+import * as messages from './serve-message.js';
 
 const host = 'mcp.fixture.test';
 const token = 'disposable-agent-token';
@@ -59,6 +60,7 @@ async function post(
     method?: string;
     body?: string;
     chunked?: boolean;
+    signal?: AbortSignal;
   } = {}
 ) {
   const url = new URL(options.path ?? '/mcp', server?.url);
@@ -69,6 +71,7 @@ async function post(
         url,
         {
           method,
+          signal: options.signal,
           headers: {
             host,
             authorization: `Bearer ${token}`,
@@ -134,8 +137,8 @@ it('fails closed during auth errors and rejects node credentials before parsing'
   expect(code).toBe(4002);
 });
 
-it('authenticates before consuming a body and limits admission including pending auth', async () => {
-  await start();
+it('limits admission during auth and frees a slot when a waiting client disconnects', async () => {
+  const f = await start();
   const auth = new EventTarget();
   const entered = once(auth, 'entered');
   const release = once(auth, 'release').then(() => undefined);
@@ -143,15 +146,70 @@ it('authenticates before consuming a body and limits admission including pending
     if (getAgent.mock.calls.length === 16) auth.dispatchEvent(new Event('entered'));
     return release;
   });
-  const pending = Array.from({ length: 16 }, () => post().catch(() => undefined));
+  const client = new AbortController();
+  const received = once(f.http, 'request');
+  const disconnected = post({ signal: client.signal }).catch(() => undefined);
+  const [, response] = await received;
+  const closed = once(response, 'close');
+  const pending = Array.from({ length: 15 }, () => post().catch(() => undefined));
   try {
     await entered;
-    const response = await post();
-    expect(response.status).toBe(503);
+    expect(await post()).toMatchObject({ status: 503 });
     expect(getAgent).toHaveBeenCalledTimes(16);
+    client.abort();
+    await closed;
+    getAgent.mockResolvedValueOnce({ agent_id: 'fixture' });
+    expect(await post()).toMatchObject({ status: 200 });
   } finally {
     auth.dispatchEvent(new Event('release'));
-    await Promise.all(pending);
+    await Promise.all([disconnected, ...pending]);
+  }
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
+it('cancels auth on shutdown and drains work that was already admitted', async () => {
+  const f = await start();
+  const admitted = deferred<void>();
+  const operation = deferred<void>();
+  const serve = vi.spyOn(messages, 'serveMessage').mockImplementation(async (_request, response) => {
+    admitted.resolve();
+    await operation.promise;
+    response.writeHead(200).end();
+  });
+  const running = post();
+  await admitted.promise;
+  const authenticating = deferred<void>();
+  const auth = deferred<{ agent_id: string }>();
+  getAgent.mockImplementationOnce(() => {
+    authenticating.resolve();
+    return auth.promise;
+  });
+  const waiting = post().catch(() => undefined);
+  await authenticating.promise;
+  const closed = vi.fn();
+  const shutdown = f.close().then(closed);
+  server = undefined;
+  try {
+    expect(await waiting).toBeUndefined();
+    expect(closed).not.toHaveBeenCalled();
+    operation.resolve();
+    expect(await running).toMatchObject({ status: 200 });
+    await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
+    auth.resolve({ agent_id: 'late' });
+    await auth.promise;
+    expect(serve).toHaveBeenCalledOnce();
+  } finally {
+    operation.resolve();
+    auth.resolve({ agent_id: 'late' });
+    await shutdown;
+    serve.mockRestore();
   }
 });
 
