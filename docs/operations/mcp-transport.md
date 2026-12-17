@@ -6,6 +6,12 @@ one. Caddy forwards the original Host to the HTTP upstream. The hub accepts
 MCP only on IPv4 loopback and accepts node WebSocket upgrades on both IPv4
 and IPv6 loopback. Keep the hub port unpublished.
 
+Enabling MCP changes the non-preview hub's `/ws` listener from a wildcard
+bind to `127.0.0.1` and `::1` only. Before enabling it, check where each
+existing node connects, including any proxy upstreams and direct development
+connections. Point same-host Caddy at `127.0.0.1`. Move direct development
+connections that use another loopback alias to `127.0.0.1` or `[::1]`.
+
 On an isolated test host, run the hub with a disposable database and agent
 credentials. This Caddy fixture uses a private CA. Give the CLI the fixture
 root PEM through `CODEX_CA_CERTIFICATE` and keep certificate validation on.
@@ -45,4 +51,6 @@ record. See the [approved Codex CLI acceptance procedure](../specs/003-mcp-contr
 
 For containment, remove the exact MCP route at Caddy or set
 `HUB_MCP_ENABLED=false` and restart the hub. Keep Caddy's `/ws` route active.
+Removing the Caddy route leaves the hub's loopback listeners in place. To
+restore the prior non-preview WebSocket bind, disable MCP and restart the hub.
 The preview renderer uses its existing independent route.
