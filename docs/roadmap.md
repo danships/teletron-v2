@@ -8,7 +8,7 @@ Update the status column when a slice starts or finishes. Dan approves changes t
 | ----- | --------------------------------- | ----------- |
 | 1     | Hub and first display             | In progress |
 | 2     | Scheduling                        | In progress |
-| 3     | MCP control plane                 | Planned     |
+| 3     | MCP control plane                 | In progress |
 | 4     | Events and overlays               | Planned     |
 | 5     | iPixel panel and animation        | Planned     |
 | 6     | Agent-defined sources and history | Planned     |
