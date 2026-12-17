@@ -46,8 +46,8 @@ function admin(arguments_: string[], terminal = false) {
   return spawnSync(command, argv, { env: { ...process.env, DATABASE_URL: url.href }, encoding: 'utf8', timeout: 5000 });
 }
 
-function issued(operation: string, name: string) {
-  const result = admin([operation, name], true);
+function issued(...arguments_: string[]) {
+  const result = admin(arguments_, true);
   expect(result.status).toBe(0);
   const tokens = result.stdout.match(tokenPattern) ?? [];
   expect(tokens.length).toBe(1);
@@ -138,7 +138,7 @@ it('AT-MCP01: confirms an ambiguous write and recovers a lost issuance response 
     const confirmed = await agents.authenticate(lost.token);
     expect(confirmed?.token_id).toBe(lost.agent.token_id);
     expect(listed().find((row) => row.name === 'lost')).toEqual(lost.agent);
-    const replacement = issued('rotate', 'lost');
+    const replacement = issued('rotate', 'lost', lost.agent.token_id, 'active');
     const current = await agents.authenticate(replacement);
     expect(current?.agent_id).toBe(lost.agent.agent_id);
     expect(await agents.authenticate(lost.token)).toBeUndefined();
@@ -149,8 +149,34 @@ it('AT-MCP01: confirms an ambiguous write and recovers a lost issuance response 
     expect(await agents.authenticate(replacement)).toBeUndefined();
     await records.deleteUsingId(duplicate.id!);
     await records.update({ ...row, issued_at: 'malformed' });
-    expect(await agents.authenticate(replacement)).toBeUndefined();
+    try {
+      expect(await agents.authenticate(replacement)).toBeUndefined();
+    } finally {
+      await records.update(row);
+    }
   } finally {
     await raw.close();
   }
 });
+
+it.each(['revoke', 'rotate'] as const)(
+  'AT-MCP01: rejects lost-output recovery after intervening %s',
+  async (action) => {
+    const name = `recovery-${action}`;
+    const lost = issued('issue', name);
+    const observed = listed().find((row) => row.name === name)!;
+    const current = action === 'rotate' ? issued('rotate', name) : lost;
+    if (action === 'revoke') expect(admin(['revoke', name]).status).toBe(0);
+    const changed = listed().find((row) => row.name === name);
+
+    const result = admin(['rotate', name, observed.token_id, 'active'], true);
+    expect(result.status).toBe(1);
+    expect(result.stdout.includes('Agent credential status changed')).toBe(true);
+    expect(/ta1_/.test(result.stdout + result.stderr)).toBe(false);
+    expect(listed().find((row) => row.name === name)).toEqual(changed);
+    await withRows(async ({ agents }) => {
+      expect(await agents.authenticate(lost)).toBeUndefined();
+      expect(await agents.authenticate(current)).toEqual(action === 'rotate' ? changed : undefined);
+    });
+  }
+);

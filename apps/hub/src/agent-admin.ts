@@ -1,23 +1,31 @@
 import { closeSync, openSync, writeFileSync } from 'node:fs';
 import { nodeNameSchema } from '@teletron/protocol';
+import { z } from 'zod';
 import type { AgentRecord } from './agents/agent-record.js';
+import { StaleAgentCredentialError, type AgentCredentialExpectation } from './agents/agent-repository.js';
 import { createDatabase } from './db/database.js';
 
-type Command = { action: 'list' } | { action: 'issue' | 'rotate' | 'revoke'; name: string };
+type Command =
+  | { action: 'list' }
+  | { action: 'issue' | 'revoke'; name: string }
+  | { action: 'rotate'; name: string; expected?: AgentCredentialExpectation };
+
+const expectationArguments = z.tuple([z.uuid(), z.enum(['active', 'revoked'])]);
 
 function parseCommand(arguments_: string[]): Command | undefined {
-  const [action, name] = arguments_;
+  const [action, name, ...expectation] = arguments_;
   if (action === 'list' && arguments_.length === 1) return { action };
   const agentName = nodeNameSchema.safeParse(name);
-  if (arguments_.length !== 2 || !agentName.success) return undefined;
-  switch (action) {
-    case 'issue':
-    case 'rotate':
-    case 'revoke': {
-      return { action, name: agentName.data };
-    }
+  if (!agentName.success) return undefined;
+  if ((action === 'issue' || action === 'revoke') && expectation.length === 0) {
+    return { action, name: agentName.data };
   }
-  return undefined;
+  if (action !== 'rotate') return undefined;
+  if (expectation.length === 0) return { action, name: agentName.data };
+  const parsed = expectationArguments.safeParse(expectation);
+  if (!parsed.success) return undefined;
+  const [tokenId, lifecycle] = parsed.data;
+  return { action, name: agentName.data, expected: { tokenId, lifecycle } };
 }
 
 function audit(
@@ -50,7 +58,10 @@ async function run(command: Command, tty: number | undefined) {
       audit(command.action, 'ok', await database.agents.revoke(command.name));
     } else {
       if (tty === undefined) throw new Error('A private interactive terminal is required');
-      const { agent, token } = await database.agents[command.action](command.name);
+      const { agent, token } =
+        command.action === 'rotate'
+          ? await database.agents.rotate(command.name, command.expected)
+          : await database.agents.issue(command.name);
       writeFileSync(tty, `${token}\n`);
       audit(command.action, 'ok', agent);
     }
@@ -64,7 +75,8 @@ async function main(command: Command) {
   try {
     tty = openTerminal(command);
     await run(command, tty);
-  } catch {
+  } catch (error) {
+    if (error instanceof StaleAgentCredentialError) console.error(error.message);
     audit(command.action, 'failed');
     process.exitCode = 1;
   } finally {
@@ -75,6 +87,6 @@ async function main(command: Command) {
 const command = parseCommand(process.argv.slice(2));
 if (command) await main(command);
 else {
-  console.error('Usage: agent-admin list | issue NAME | rotate NAME | revoke NAME');
+  console.error('Usage: agent-admin list | issue NAME | rotate NAME [TOKEN_ID active|revoked] | revoke NAME');
   process.exitCode = 1;
 }

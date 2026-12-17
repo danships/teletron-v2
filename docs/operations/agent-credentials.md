@@ -49,8 +49,23 @@ credential immediately, and can reactivate a revoked agent. Revoke can be
 repeated safely. Issue and rotate display the new bearer once on the controlling
 terminal after database readback. Save it directly to the intended client's
 secret store. Keep it out of command arguments, captured terminal output and logs.
-If the display is lost or the command reports failure after a possible write,
-run `list` to inspect the token ID and lifecycle. Rotate any agent whose new
-bearer could have been committed without reaching the operator. If a failed issue
-left no row, retry issue. A failed revoke can be repeated after checking status.
 Restart the hub through the service when maintenance is complete.
+
+## Recover lost output
+
+1. Keep the hub stopped and run `bash scripts/vps/agent-admin list`. After a
+   failed issue, retry `issue` if the name is absent. A failed revoke can be
+   repeated after checking status.
+2. If the listed credential could be the one whose bearer you missed and its
+   `revoked_at` is `null`, copy its `token_id` and run the guarded rotation in
+   the private terminal.
+
+   ```sh
+   bash scripts/vps/agent-admin rotate NAME TOKEN_ID active
+   ```
+
+3. If the command reports that the status changed, it issued no bearer. List
+   again and review the new state before acting. Leave an intervening replacement
+   or revocation in place unless you explicitly intend to supersede it. To
+   deliberately reactivate a reported revoked credential, use its listed token
+   ID with `revoked` in place of `active`.

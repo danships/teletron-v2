@@ -5,6 +5,14 @@ import { agentMetadata, agentSchema, type AgentRecord } from './agent-record.js'
 
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
+export type AgentCredentialExpectation = { tokenId: string; lifecycle: 'active' | 'revoked' };
+
+export class StaleAgentCredentialError extends Error {
+  constructor() {
+    super('Agent credential status changed. Run list and review the current status.');
+  }
+}
+
 function parseAgent(row: AgentRecord) {
   const parsed = agentSchema.safeParse(row);
   if (!parsed.success || !parsed.data.id) throw new Error('Invalid stored agent');
@@ -38,8 +46,13 @@ export class AgentRepository {
     return this.renew(name);
   }
 
-  async rotate(name: string) {
-    return this.renew(name, await this.requireAgent(name));
+  async rotate(name: string, expected?: AgentCredentialExpectation) {
+    const existing = await this.requireAgent(name);
+    const lifecycle = existing.revoked_at === null ? 'active' : 'revoked';
+    if (expected && (existing.token_id !== expected.tokenId || lifecycle !== expected.lifecycle)) {
+      throw new StaleAgentCredentialError();
+    }
+    return this.renew(name, existing);
   }
 
   async revoke(name: string) {
