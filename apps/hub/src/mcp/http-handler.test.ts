@@ -137,15 +137,17 @@ it('fails closed during auth errors and rejects node credentials before parsing'
   expect(code).toBe(4002);
 });
 
-it('limits admission during auth and frees a slot when a waiting client disconnects', async () => {
+it('holds a disconnected request’s admission slot until its credential lookup settles', async () => {
   const f = await start();
   const auth = new EventTarget();
   const entered = once(auth, 'entered');
   const release = once(auth, 'release').then(() => undefined);
+  const disconnectedLookup = deferred<{ agent_id: string }>();
   getAgent.mockImplementation(() => {
     if (getAgent.mock.calls.length === 16) auth.dispatchEvent(new Event('entered'));
     return release;
   });
+  getAgent.mockImplementationOnce(() => disconnectedLookup.promise);
   const client = new AbortController();
   const received = once(f.http, 'request');
   const disconnected = post({ signal: client.signal }).catch(() => undefined);
@@ -159,8 +161,13 @@ it('limits admission during auth and frees a slot when a waiting client disconne
     client.abort();
     await closed;
     getAgent.mockResolvedValueOnce({ agent_id: 'fixture' });
+    expect(await post()).toMatchObject({ status: 503 });
+    expect(getAgent).toHaveBeenCalledTimes(16);
+    disconnectedLookup.resolve({ agent_id: 'late' });
     expect(await post()).toMatchObject({ status: 200 });
+    expect(f.log.mock.calls.filter(([entry]) => entry['event'] === 'mcp-request')).toHaveLength(1);
   } finally {
+    disconnectedLookup.resolve({ agent_id: 'late' });
     auth.dispatchEvent(new Event('release'));
     await Promise.all([disconnected, ...pending]);
   }

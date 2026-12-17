@@ -5,10 +5,11 @@ import { serveMessage } from './serve-message.js';
 
 const admissionLimit = 16;
 const jsonMedia = /^application\/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?$/i;
+type Agent = { agent_id: string };
 
 export type McpOptions = {
   host: string;
-  authenticate: (token: string) => Promise<{ agent_id: string } | undefined>;
+  authenticate: (token: string) => Promise<Agent | undefined>;
 };
 
 function readBearer(request: IncomingMessage) {
@@ -27,11 +28,11 @@ function validateHeaders(request: IncomingMessage, host: string) {
 export function createMcpHandler(options: McpOptions, log: Log) {
   const incomplete = new Map<IncomingMessage, () => void>();
   const active = new Set<Promise<void>>();
+  let occupied = 0;
   let stopping = false;
 
-  async function handle(request: IncomingMessage, response: ServerResponse, cancelled: Promise<void>) {
-    const bearer = readBearer(request);
-    const agent = bearer && (await Promise.race([options.authenticate(bearer).catch(() => undefined), cancelled]));
+  async function handle(request: IncomingMessage, response: ServerResponse, authentication: Promise<Agent | void>) {
+    const agent = await authentication;
     if (stopping || response.destroyed) return;
     if (!agent) return rejectRequest(response, 401, { 'www-authenticate': 'Bearer' });
     if (request.method !== 'POST') return rejectRequest(response, 405, { allow: 'POST' });
@@ -48,19 +49,28 @@ export function createMcpHandler(options: McpOptions, log: Log) {
       response.setHeader('cache-control', 'no-store');
       const rejection = validateHeaders(request, options.host);
       if (rejection) return rejectRequest(response, rejection);
-      if (stopping || active.size >= admissionLimit) return rejectRequest(response, 503);
+      if (stopping || occupied >= admissionLimit) return rejectRequest(response, 503);
+      occupied += 1;
       let cancel!: () => void;
       const cancelled = new Promise<void>((resolve) => {
         cancel = resolve;
       });
       incomplete.set(request, cancel);
       response.once('close', cancel);
-      const task = handle(request, response, cancelled)
+      const bearer = readBearer(request);
+      const lookup = Promise.resolve()
+        .then(() => (bearer ? options.authenticate(bearer) : undefined))
+        .catch(() => undefined);
+      const task = handle(request, response, Promise.race([lookup, cancelled]))
         .catch(() => rejectRequest(response, 500))
         .finally(() => {
           response.off('close', cancel);
           incomplete.delete(request);
           active.delete(task);
+          // A disconnected handler can finish while its lookup still uses the database.
+          void lookup.then(() => {
+            occupied -= 1;
+          });
         });
       active.add(task);
     },
