@@ -47,9 +47,26 @@ bash scripts/vps/agent-admin revoke NAME
 Issue reserves a name permanently. Rotate preserves the agent ID, replaces the
 credential immediately, and can reactivate a revoked agent. `revoke NAME`
 intentionally revokes whichever credential is current when the command takes
-the lock. Issue and rotate display the new bearer once on the controlling
-terminal after database readback. Save it directly to the intended client's
-secret store. Keep it out of command arguments, captured terminal output and logs.
+the lock.
+
+Assign one operator to own each agent's issuance or rotation and delivery.
+Coordinate other credential changes for that agent with the operator until
+delivery is complete. The VPS lock ends when `agent-admin` exits. Client
+installation follows outside the lock.
+
+1. Issue or rotate in the private terminal. The command displays the bearer
+   once after database readback. Note its non-secret `token_id` from the
+   successful command's audit record.
+2. Before installing, run `list` and confirm that the current `token_id`
+   matches and `revoked_at` is `null`. If the credential was superseded or
+   revoked, stop without installing the older bearer and coordinate recovery
+   with the operator responsible for the current state.
+3. Save the bearer directly to the intended client's secret store. Keep it out
+   of command arguments, captured terminal output and logs. Run `list` again
+   and confirm the installed bearer's token ID is still current and active
+   before marking delivery complete. If the status changed, coordinate recovery
+   before completing maintenance.
+
 Restart the hub through the service when maintenance is complete.
 
 ## Recover lost output
