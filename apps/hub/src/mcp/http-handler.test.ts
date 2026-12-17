@@ -86,7 +86,7 @@ async function post(
         }
       );
       outgoing.on('error', reject);
-      if (options.headers?.expect === '100-continue') {
+      if (options.headers?.['expect'] === '100-continue') {
         outgoing.flushHeaders();
       } else {
         if (options.chunked) outgoing.write(options.body ?? '');
