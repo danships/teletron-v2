@@ -24,3 +24,12 @@ Propose the official [TypeScript SDK v1.x](https://github.com/modelcontextprotoc
 - The transport adapter authenticates, bounds requests and maps errors while domain commands retain the single-writer invariants.
 - Start with Codex CLI over public Caddy HTTPS using a preconfigured per-agent bearer. The MCP [OAuth flow](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) is deferred under ADR-033. The [transport plan](../specs/003-mcp-control-plane/002-mcp-transport.md#codex-cli-acceptance) defines pending runtime evidence.
 - Stateless JSON avoids stream and session lifetime management. Review the decision when subscriptions, long-running work or delegated authorization have a concrete consumer.
+
+## S3-PR2 package review
+
+SDK 1.32.2 supports protocol revision 2025-11-25 and the hub's Zod 4.
+Use its web-standard transport with a pre-parsed message so the hub owns
+request admission, UTF-8 validation and the body deadline. The SDK owns the
+MCP lifecycle and JSON-RPC response semantics. A scoped override selects
+`cross-spawn` 7.1.1 for the SDK. It clears the production audit's Windows
+process spawning advisories and passes the existing release-age gate.
