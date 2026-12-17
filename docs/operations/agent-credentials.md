@@ -45,8 +45,9 @@ bash scripts/vps/agent-admin revoke NAME
 ```
 
 Issue reserves a name permanently. Rotate preserves the agent ID, replaces the
-credential immediately, and can reactivate a revoked agent. Revoke can be
-repeated safely. Issue and rotate display the new bearer once on the controlling
+credential immediately, and can reactivate a revoked agent. `revoke NAME`
+intentionally revokes whichever credential is current when the command takes
+the lock. Issue and rotate display the new bearer once on the controlling
 terminal after database readback. Save it directly to the intended client's
 secret store. Keep it out of command arguments, captured terminal output and logs.
 Restart the hub through the service when maintenance is complete.
@@ -54,18 +55,36 @@ Restart the hub through the service when maintenance is complete.
 ## Recover lost output
 
 1. Keep the hub stopped and run `bash scripts/vps/agent-admin list`. After a
-   failed issue, retry `issue` if the name is absent. A failed revoke can be
-   repeated after checking status.
-2. If the listed credential could be the one whose bearer you missed and its
-   `revoked_at` is `null`, copy its `token_id` and run the guarded rotation in
-   the private terminal.
+   failed issue, retry `issue` if the name is absent.
+2. Before rotating to recover a missing bearer, confirm that the listed
+   `token_id` matches evidence from the interrupted invocation, such as its
+   successful issue or rotate audit record. The guard detects changes after
+   `list` only. If you cannot attribute the listed credential to the interrupted
+   issuance, stop recovery. Rotate the listed credential only after making a
+   fresh decision to replace it and invalidate any bearer already delivered.
+3. If the credential you intend to replace has `revoked_at` set to `null`, run
+   the guarded rotation with its listed token ID in the private terminal.
 
    ```sh
    bash scripts/vps/agent-admin rotate NAME TOKEN_ID active
    ```
 
-3. If the command reports that the status changed, it issued no bearer. List
+4. If the command reports that the status changed, it issued no bearer. List
    again and review the new state before acting. Leave an intervening replacement
    or revocation in place unless you explicitly intend to supersede it. To
    deliberately reactivate a reported revoked credential, use its listed token
    ID with `revoked` in place of `active`.
+
+## Retry a revoke
+
+When revoking a specific credential, take its `token_id` from `list`, record it,
+and use it for the original command and any retry.
+
+```sh
+bash scripts/vps/agent-admin revoke NAME TOKEN_ID
+```
+
+The command checks the ID under the maintenance lock. It succeeds if that token
+is already revoked. If the ID changed, the command leaves the replacement in
+place. If you cannot identify the original target of a failed revoke, stop and
+review the current status before making a fresh revocation decision.

@@ -55,8 +55,9 @@ export class AgentRepository {
     return this.renew(name, existing);
   }
 
-  async revoke(name: string) {
+  async revoke(name: string, tokenId?: string) {
     const existing = await this.requireAgent(name);
+    if (tokenId !== undefined && existing.token_id !== tokenId) throw new StaleAgentCredentialError();
     if (existing.revoked_at !== null) return agentMetadata(existing);
     return this.persist({ ...existing, revoked_at: new Date().toISOString() });
   }
@@ -102,7 +103,7 @@ export class AgentRepository {
       const [saved] = await this.find('name', record.name);
       if (saved?.token_hash === record.token_hash && sameLifecycle(saved, record)) return agentMetadata(saved);
     } catch {
-      // The operator must reconcile an unknown result through list and rotation.
+      // The operator must reconcile an unknown result through list.
     }
     throw new Error('Agent write unconfirmed');
   }

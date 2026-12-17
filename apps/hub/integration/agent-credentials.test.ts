@@ -159,6 +159,27 @@ it('AT-MCP01: confirms an ambiguous write and recovers a lost issuance response 
   }
 });
 
+it('AT-MCP01: retries a specific revoke without revoking an intervening replacement', async () => {
+  const name = 'revoke-retry';
+  issued('issue', name);
+  const original = listed().find((row) => row.name === name)!;
+  const replacement = issued('rotate', name);
+  const current = listed().find((row) => row.name === name)!;
+
+  const stale = admin(['revoke', name, original.token_id]);
+  expect(stale.status).toBe(1);
+  expect(stale.stderr).toContain('Agent credential status changed');
+  await withRows(async ({ agents }) => {
+    expect(await agents.authenticate(replacement)).toEqual(current);
+    expect(admin(['revoke', name, current.token_id]).status).toBe(0);
+    const revoked = listed().find((row) => row.name === name);
+    expect(revoked?.revoked_at).toEqual(expect.any(String));
+    expect(admin(['revoke', name, current.token_id]).status).toBe(0);
+    expect(listed().find((row) => row.name === name)).toEqual(revoked);
+    expect(await agents.authenticate(replacement)).toBeUndefined();
+  });
+});
+
 it.each(['revoke', 'rotate'] as const)(
   'AT-MCP01: rejects lost-output recovery after intervening %s',
   async (action) => {

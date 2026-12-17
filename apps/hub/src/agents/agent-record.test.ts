@@ -32,3 +32,16 @@ it.each([
 ])('rejects a %s digest', (_label, token_hash) => {
   expect(agentSchema.safeParse({ ...record, token_hash }).success).toBe(false);
 });
+
+it.each([
+  ['agent_id', 'invalid-uuid'],
+  ['token_id', 'invalid-uuid'],
+  ['id', ''],
+  ['name', 42],
+  ['token_hash', false],
+  ['revoked_at', true],
+  ['created_at', 'yesterday'],
+  ['revoked_at', 'yesterday'],
+])('rejects invalid %s (%j)', (field, value) => {
+  expect(agentSchema.safeParse({ ...record, [field]: value }).success).toBe(false);
+});
