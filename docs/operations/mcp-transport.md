@@ -21,8 +21,12 @@ The host and port in this local example require `HUB_MCP_HOST=localhost:28443`.
 https://localhost:28443 {
 	tls internal
 	@hub path /mcp /ws
-	reverse_proxy @hub 127.0.0.1:8080
-	respond 404
+	handle @hub {
+		reverse_proxy 127.0.0.1:8080
+	}
+	handle {
+		respond 404
+	}
 	log_append route {http.request.uri.path}
 	log {
 		format filter {
