@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+lock=/var/lib/teletron/lock/hub.lock
+if [[ ! -f "$lock" || -L "$lock" || ! -O "$lock" || $(stat -c '%a' "$lock") != 600 ]]; then
+  echo 'Install the private Teletron hub lock before starting' >&2
+  exit 1
+fi
+cd -- "$(dirname -- "$0")/../.."
+exec flock --exclusive --nonblock --no-fork --conflict-exit-code 75 "$lock" \
+  node --env-file-if-exists=.env "$@"

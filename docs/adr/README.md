@@ -86,6 +86,7 @@ This folder holds the architecture decisions for Teletron. The source for ADR-00
 | [ADR-069](0069-reuse-scheduler-deadlines-for-module-completion.md) | Reuse scheduler deadlines for module completion | Proposed |
 | [ADR-070](0070-reuse-first-display-fixtures-for-scheduled-wall.md) | Reuse first-display fixtures for scheduled wall acceptance | Proposed |
 | [ADR-071](0071-reuse-hub-commands-for-mcp.md) | Reuse hub commands for MCP | Proposed |
+| [ADR-072](0072-guard-agent-credential-recovery.md) | Guard recovery with the observed credential status | Proposed |
 
 ## Deferred
 

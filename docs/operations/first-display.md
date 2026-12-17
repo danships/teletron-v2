@@ -30,7 +30,13 @@ Keep the YouTube key on the hub. The wall labels the count as rounded because
 the provider rounds it down to three significant figures.
 [YouTube channel statistics](https://developers.google.com/youtube/data/reference/rest/v3/channels#statistics.subscriberCount)
 
-Start the hub and leave it running:
+On the production VPS, install the shared lock and configure the service to
+start the hub through `scripts/vps/hub` as described in the
+[agent credentials runbook](agent-credentials.md). Start the configured service
+and leave it running.
+
+For isolated development or testing with a separate database, start the hub
+directly:
 
 ```sh
 pnpm --filter @teletron/hub start

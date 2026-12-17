@@ -1,8 +1,9 @@
 # Spec 003: MCP control plane
 
-- Status: Proposed
+- Status: Approved
 - Roadmap slice: [3](../roadmap.md#3-mcp-control-plane)
 - Related ADRs: [ADR-007](../adr/0007-pairing-by-creating-the-node-on-the-hub.md), [ADR-033](../adr/0033-one-mcp-token-per-agent-scoped-permissions-later.md), [ADR-034](../adr/0034-versioning-of-specs-scenes-and-rules-with-rollback.md), [ADR-062](../adr/0062-reuse-slice-1-delivery-for-scheduling.md), [ADR-071](../adr/0071-reuse-hub-commands-for-mcp.md)
+- Implementation authorization: Dan's Teletron room message `7cab0c85-3861-4034-affe-f66b5335f10e`, coordinated in Orca item 67. Design decisions are in item 66.
 
 ## Goal
 
