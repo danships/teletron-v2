@@ -21,6 +21,14 @@ Propose the official [TypeScript SDK v1.x](https://github.com/modelcontextprotoc
 
 ## Consequences
 
+S3-PR3 reuses the live hub's queued node commands from IPC and MCP. Keeping
+pairing and revocation in those commands gives both ingresses the same
+identity, grant and persistence rules. A separate MCP pairing implementation
+would duplicate the active-token check and exact-token recovery. The MCP
+adapter owns argument validation and the discovery projection. Discovery
+pages the validated node records in memory and checks readiness against the
+live registry. A database-side discovery query is deferred.
+
 - The transport adapter authenticates, bounds requests and maps errors while domain commands retain the single-writer invariants.
 - Start with Codex CLI over public Caddy HTTPS using a preconfigured per-agent bearer. The MCP [OAuth flow](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) is deferred under ADR-033. The [transport plan](../specs/003-mcp-control-plane/002-mcp-transport.md#codex-cli-acceptance) defines pending runtime evidence.
 - Stateless JSON avoids stream and session lifetime management. Review the decision when subscriptions, long-running work or delegated authorization have a concrete consumer.

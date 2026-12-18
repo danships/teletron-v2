@@ -46,7 +46,13 @@ it('initializes at 2025-11-25 and provides stateless JSON discovery and ping', a
     expect(transport.protocolVersion).toBe('2025-11-25');
     expect(transport.sessionId).toBeUndefined();
     expect(await client.ping()).toEqual({});
-    expect(await client.listTools()).toEqual({ tools: [] });
+    const discovery = await client.listTools();
+    expect(discovery.tools.map(({ name }) => name)).toEqual([
+      'v1_nodes_list',
+      'v1_node_create',
+      'v1_node_issue_token',
+      'v1_node_revoke',
+    ]);
     expect(statuses).toEqual([200, 202, 200, 200]);
   } finally {
     await client.close();
