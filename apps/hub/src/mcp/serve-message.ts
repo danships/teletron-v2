@@ -1,0 +1,79 @@
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import {
+  DEFAULT_NEGOTIATED_PROTOCOL_VERSION,
+  ListToolsRequestSchema,
+  SUPPORTED_PROTOCOL_VERSIONS,
+} from '@modelcontextprotocol/sdk/types.js';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Log } from '../sessions/session-registry.js';
+
+export function rpcError(response: ServerResponse, code: number, message: string) {
+  response
+    .writeHead(400, { 'content-type': 'application/json' })
+    .end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code, message } }));
+}
+
+function operationOf(message: unknown) {
+  const method = message && typeof message === 'object' && 'method' in message ? message.method : undefined;
+  switch (method) {
+    case 'initialize':
+    case 'notifications/initialized':
+    case 'ping':
+    case 'tools/list': {
+      return method;
+    }
+    default: {
+      return 'unknown';
+    }
+  }
+}
+
+export async function serveMessage(
+  request: IncomingMessage,
+  response: ServerResponse,
+  body: Buffer,
+  actor: { id: string; log: Log }
+) {
+  const headers = new Headers({
+    accept: request.headers.accept ?? '',
+    'content-type': 'application/json',
+  });
+  const version = request.headers['mcp-protocol-version'];
+  // Use the SDK's default on subsequent requests and preserve its validation order.
+  headers.set(
+    'mcp-protocol-version',
+    version === undefined || (typeof version === 'string' && SUPPORTED_PROTOCOL_VERSIONS.includes(version))
+      ? (version ?? DEFAULT_NEGOTIATED_PROTOCOL_VERSION)
+      : 'unsupported'
+  );
+  const operation = await dispatch(response, body, headers);
+  actor.log({ event: 'mcp-request', agentId: actor.id, operation, status: response.statusCode });
+}
+
+async function dispatch(response: ServerResponse, body: Buffer, headers: Headers) {
+  let message: unknown;
+  try {
+    message = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
+  } catch {
+    rpcError(response, -32_700, 'Parse error: Invalid JSON');
+    return 'invalid';
+  }
+  if (Array.isArray(message)) {
+    rpcError(response, -32_600, 'Invalid Request: Expected one JSON-RPC message');
+    return 'invalid';
+  }
+  const server = new Server({ name: 'teletron', version: '0.1.0' }, { capabilities: { tools: {} } });
+  const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [] }));
+  try {
+    await server.connect(transport);
+    const request = new Request('http://localhost/mcp', { method: 'POST', headers });
+    const result = await transport.handleRequest(request, { parsedBody: message });
+    const output = await result.text();
+    response.writeHead(result.status, Object.fromEntries(result.headers)).end(output);
+  } finally {
+    await server.close();
+  }
+  return operationOf(message);
+}

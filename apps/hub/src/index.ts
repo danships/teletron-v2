@@ -1,4 +1,3 @@
-import { once } from 'node:events';
 import { parseHubPort } from './config/hub.js';
 import { createSessionServer } from './sessions/websocket-server.js';
 import { createDatabase } from './db/database.js';
@@ -8,15 +7,17 @@ import { configureSources } from './config/sources.js';
 import { WeatherConfigurationError } from './config/weather.js';
 import { YoutubeConfigurationError } from './config/youtube.js';
 import type { SourceDefinition } from './sources/source-types.js';
+import { parseMcpHost } from './config/mcp.js';
 
 async function main() {
   const previewSqlite = process.argv.includes('--preview-sqlite');
   const port = parseHubPort(process.env['HUB_PORT']);
+  const mcpHost = parseMcpHost(process.env);
   const path = await parseControlSocket(process.env['HUB_CONTROL_SOCKET']);
   const database = await createDatabase(process.env['DATABASE_URL'], previewSqlite);
   try {
     const sources = await configureSources(database.scenes, process.env);
-    await startHub(database, path, port, { previewSqlite, sources });
+    await startHub(database, path, port, { previewSqlite, sources, mcpHost });
   } catch (error) {
     await database.close();
     throw error;
@@ -27,13 +28,19 @@ async function startHub(
   database: Awaited<ReturnType<typeof createDatabase>>,
   path: string,
   port: number,
-  options: { previewSqlite: boolean; sources: SourceDefinition[] }
+  options: { previewSqlite: boolean; sources: SourceDefinition[]; mcpHost: string | undefined }
 ) {
-  const sessions = createSessionServer(database.nodes, { scenes: database.scenes, sources: options.sources });
+  const mcp = options.mcpHost && {
+    host: options.mcpHost,
+    authenticate: (token: string) => database.agents.authenticate(token),
+  };
+  const sessions = createSessionServer(database.nodes, {
+    scenes: database.scenes,
+    sources: options.sources,
+    mcp: mcp || undefined,
+  });
   try {
-    const listening = once(sessions.http, 'listening');
-    sessions.http.listen(port, options.previewSqlite ? '127.0.0.1' : undefined);
-    await listening;
+    await sessions.listen(port, options.previewSqlite);
     const control = await startControlServer(
       path,
       database.nodes,

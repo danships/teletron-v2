@@ -13,5 +13,7 @@ minimumReleaseAge: 4320
 onlyBuiltDependencies: []
 
 overrides:
+  # Patch the MCP SDK's Windows process-spawning dependency.
+  '@modelcontextprotocol/sdk>cross-spawn': 7.1.1
   # Patch GHSA-w5hq-g745-h8pq in SuperSave's transitive dependency.
   short-uuid@4.2.2>uuid: 11.1.1

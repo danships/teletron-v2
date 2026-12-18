@@ -14,6 +14,7 @@ import type { Session } from './session-registry.js';
 import { SceneRepository } from '../scenes/scene-repository.js';
 import type { SceneRecord } from '../scenes/scene-record.js';
 import type { SourceDefinition } from '../sources/source-types.js';
+import type { McpOptions } from '../mcp/http-handler.js';
 export function frame<T = Record<string, never>>(type: string, body: T = {} as T) {
   return { v: 1, id: randomUUID(), ts: Date.now(), type, body };
 }
@@ -42,7 +43,8 @@ function makeScenes(nodes: NodeRepository) {
 }
 export async function fixture(
   sources: SourceDefinition[] = [],
-  onSceneDone?: (session: Session, body: DisplaySceneDoneBody) => void
+  onSceneDone?: (session: Session, body: DisplaySceneDoneBody) => void,
+  mcp?: McpOptions | false
 ) {
   const credential = createCredential(
     ['hdmi', 'other'].map((instance) => ({ type: 'display:web', instance, scope: 'local' }))
@@ -56,10 +58,11 @@ export async function fixture(
   const scenes = makeScenes(nodes);
   const cleanup: Mock<(id: string) => void> = vi.fn();
   const log: Mock<(entry: Record<string, string | number>) => void> = vi.fn();
-  const server = createSessionServer(nodes, { cleanup, log, scenes, sources, onSceneDone });
-  await new Promise<void>((resolve) => server.http.listen(0, '127.0.0.1', resolve));
+  const server = createSessionServer(nodes, { cleanup, log, scenes, sources, onSceneDone, mcp: mcp || undefined });
+  await server.listen(0, mcp === undefined);
   const address = server.http.address();
   if (!address || typeof address === 'string') throw new Error('No port');
+  const url = `http://127.0.0.1:${address.port}`;
   const connect = (path = '/ws') => {
     const socket = new WebSocket(`ws://127.0.0.1:${address.port}${path}`, { autoPong: false });
     return once(socket, 'open').then(() => socket);
@@ -94,7 +97,8 @@ export async function fixture(
     executeCommand({ type: 'node.revoke', nodeId: node.node_id, tokenId: credential.record.id }, nodes, async (id) =>
       server.registry.closeByTokenId(id, 4002)
     );
-  return { ...server, connect, login, hello, revoke, reject, credential, node, nodes, scenes, storage, cleanup, log };
+  const state = { credential, node, nodes, scenes, storage, cleanup, log };
+  return { ...server, ...state, url, connect, login, hello, revoke, reject };
 }
 export const closeCode = (promise: Promise<unknown[]>) => promise.then(([code]) => code);
 export async function request(socket: WebSocket, input: unknown) {
