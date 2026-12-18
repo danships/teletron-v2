@@ -2,8 +2,11 @@ import type { Repository } from 'supersave';
 import { nodeSchema, tokenSchema, type NodeRecord, type TokenRecord } from './node-record.js';
 
 export class NodeWriteError extends Error {
-  constructor(readonly code: 'unavailable' | 'conflict' | 'outcome_unknown') {
-    super(code);
+  constructor(
+    readonly code: 'unavailable' | 'conflict' | 'outcome_unknown',
+    message: string = code
+  ) {
+    super(message);
   }
 }
 
@@ -97,7 +100,7 @@ export class NodeRepository {
             row.tokens.some((token) => hashes.has(token.token_hash))
         )
       )
-        throw new NodeWriteError('conflict');
+        throw new NodeWriteError('conflict', 'Node conflict');
       try {
         await this.repository.create(node);
       } catch {
@@ -111,7 +114,7 @@ export class NodeRepository {
       const rows = await this.read();
       const node = rows.find((row) => row.node_id === nodeId);
       const token = node?.tokens.find((entry) => entry.id === tokenId);
-      if (!node || !token || token.revoked_at !== null) throw new NodeWriteError('unavailable');
+      if (!node || !token || token.revoked_at !== null) throw new NodeWriteError('unavailable', 'Token unavailable');
       token.revoked_at = timestamp;
       try {
         await this.save(node);
@@ -135,7 +138,7 @@ export class NodeRepository {
         node.tokens.some((entry) => entry.revoked_at === null) ||
         rows.some((row) => row.tokens.some((entry) => entry.token_hash === token.token_hash || entry.id === token.id))
       )
-        throw new NodeWriteError('conflict');
+        throw new NodeWriteError('conflict', 'Token conflict');
       try {
         await this.save({ ...node, tokens: [...node.tokens, token] });
       } catch {
