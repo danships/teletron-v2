@@ -181,8 +181,9 @@ export async function pairDisplay(database: Awaited<ReturnType<typeof createData
   const paired = await executeCommand(
     { type: 'node.create', name, grants: [{ type: 'display:web', instance: 'hdmi', scope: 'local' }] },
     database.nodes,
-    async () => {}
+    async () => true,
+    { id: 'local-control', log: () => undefined }
   );
-  if (!paired.ok || !('token' in paired)) throw new Error('Could not pair display');
-  return paired;
+  if (!paired.ok || !('token' in paired.value)) throw new Error('Could not pair display');
+  return paired.value;
 }
