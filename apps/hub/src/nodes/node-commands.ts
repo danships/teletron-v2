@@ -22,29 +22,19 @@ export async function executeCommand(
       await nodes.revoke(nodeId, tokenId, new Date().toISOString());
       const sessionClosed = await closeWithRetry(closeTokenSession, tokenId);
       audit(sessionClosed ? 'success' : 'session_close_failed');
-      return { ok: true, nodeId, tokenId, revoked: true, sessionClosed } as const;
+      return { ok: true, value: { nodeId, tokenId, revoked: true, sessionClosed } } as const;
     }
     const credential = createCredential(command.grants, tokenId);
-    const name = await pair(command, nodes, nodeId, credential);
+    const name = command.type === 'node.create' ? command.name : await nodes.issue(nodeId, credential.record);
+    if (command.type === 'node.create')
+      await nodes.create({ node_id: nodeId, name, created_at: new Date().toISOString(), tokens: [credential.record] });
     audit('success');
-    return { ok: true, nodeId, name, tokenId, token: credential.token } as const;
+    return { ok: true, value: { nodeId, name, tokenId, token: credential.token } } as const;
   } catch (error) {
     const code = error instanceof NodeWriteError ? error.code : 'internal';
     audit(code);
     return { ok: false, code } as const;
   }
-}
-
-async function pair(
-  command: Exclude<NodeCommand, { type: 'node.revoke' }>,
-  nodes: NodeRepository,
-  nodeId: string,
-  credential: ReturnType<typeof createCredential>
-) {
-  if (command.type === 'node.issue-token') return nodes.issue(nodeId, credential.record);
-  const { name } = command;
-  await nodes.create({ node_id: nodeId, name, created_at: new Date().toISOString(), tokens: [credential.record] });
-  return name;
 }
 
 async function closeWithRetry(close: CloseTokenSession, id: string): Promise<boolean> {

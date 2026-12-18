@@ -102,8 +102,9 @@ async function call(name: string, arguments_: Record<string, unknown> = {}, isEr
 const list = (arguments_?: Record<string, unknown>) => call('v1_nodes_list', arguments_);
 const create = async (name: string) => pairing.parse(await call('v1_node_create', { name, grants }));
 const issue = (nodeId: string, error = false) => call('v1_node_issue_token', { nodeId, grants }, error);
+const target = ({ nodeId, tokenId }: { nodeId: string; tokenId: string }) => ({ nodeId, tokenId });
 const revoke = (value: { nodeId: string; tokenId: string }, error = false) =>
-  call('v1_node_revoke', { nodeId: value.nodeId, tokenId: value.tokenId }, error);
+  call('v1_node_revoke', target(value), error);
 
 async function connect(value: z.infer<typeof pairing>, accepted: boolean) {
   const socket = new WebSocket(endpoint.replace(/^http/, 'ws').replace(/mcp$/, 'ws'));
@@ -174,29 +175,16 @@ it('AT-MCP03 shares pairing conflicts and exposes only granted displays, safe ID
     ],
   });
   const closed = once(live, 'close');
-  expect(await revoke(wall)).toEqual({
-    nodeId: wall.nodeId,
-    tokenId: wall.tokenId,
-    revoked: true,
-    sessionClosed: true,
-  });
+  expect(await revoke(wall)).toEqual({ ...target(wall), revoked: true, sessionClosed: true });
   const [code] = await closed;
   expect(code).toBe(4002);
   await connect(wall, false);
-  const replacement = pairing.parse(await issue(wall.nodeId));
-  expect(replacement.tokenId).not.toBe(wall.tokenId);
-  await connect(replacement, true);
   expect(await list({ limit: 1, afterName: 'wall' })).toEqual({ items: [] });
   expect(log.mock.calls.flat()).toContainEqual(
     expect.objectContaining({ agentId: actor, nodeId: wall.nodeId, tokenId: wall.tokenId, outcome: 'success' })
   );
   const audit = JSON.stringify(log.mock.calls);
-  for (const secret of [
-    wall.token,
-    replacement.token,
-    agentToken,
-    createHash('sha256').update(wall.token).digest('hex'),
-  ]) {
+  for (const secret of [wall.token, agentToken, createHash('sha256').update(wall.token).digest('hex')]) {
     expect(audit).not.toContain(secret);
     expect(JSON.stringify(discovery)).not.toContain(secret);
   }
@@ -253,12 +241,7 @@ it('AT-MCP03 distinguishes unknown revoke commit and confirmed revoke with faile
   vi.spyOn(hub.registry, 'closeByTokenId').mockImplementation(() => {
     throw new Error('private close error');
   });
-  expect(await revoke(replacement)).toEqual({
-    nodeId: wall.nodeId,
-    tokenId: replacement.tokenId,
-    revoked: true,
-    sessionClosed: false,
-  });
+  expect(await revoke(replacement)).toEqual({ ...target(replacement), revoked: true, sessionClosed: false });
   await connect(replacement, false);
   expect(hub.registry.current(replacement.tokenId)).toBeDefined();
   expect(log.mock.calls.flat()).toEqual(

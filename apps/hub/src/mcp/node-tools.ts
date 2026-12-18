@@ -12,16 +12,24 @@ const listSchema = z.strictObject({
   limit: z.number().int().min(1).max(50).optional(),
   afterName: nodeNameSchema.optional(),
 });
-const definitions = {
-  v1_nodes_list: ['List paired nodes, token metadata and granted display readiness.', listSchema],
-  v1_node_create: ['Pair a node. The result contains a one-time credential.', createNodeSchema],
-  v1_node_issue_token: [
-    'Issue a credential for a node without an active token. The result contains a one-time credential.',
-    issueNodeTokenSchema,
+const writeTools = {
+  v1_node_create: [
+    'Pair a node and return its one-time credential.',
+    createNodeSchema.transform((input) => ({ type: 'node.create', ...input }) as const),
   ],
-  v1_node_revoke: ['Revoke the specified node token and close its live session.', revokeNodeTokenSchema],
+  v1_node_issue_token: [
+    'Issue a one-time credential for a node without an active token.',
+    issueNodeTokenSchema.transform((input) => ({ type: 'node.issue-token', ...input }) as const),
+  ],
+  v1_node_revoke: [
+    'Revoke the specified node token and close its live session.',
+    revokeNodeTokenSchema.transform((input) => ({ type: 'node.revoke', ...input }) as const),
+  ],
 } as const;
-const tools = Object.entries(definitions).map(([name, [description, schema]]) => ({
+const tools = Object.entries({
+  v1_nodes_list: ['List paired nodes, token metadata and granted display readiness.', listSchema] as const,
+  ...writeTools,
+}).map(([name, [description, schema]]) => ({
   name,
   description,
   inputSchema: { ...z.toJSONSchema(schema, { io: 'input' }), type: 'object' as const },
@@ -55,37 +63,13 @@ async function callTool(
       return failure('internal');
     }
   }
-  const command = parseCommand(name, input);
-  if (!command) return failure('invalid_spec');
+  if (!Object.hasOwn(writeTools, name)) return failure('invalid_spec');
+  const [, schema] = writeTools[name as keyof typeof writeTools];
+  const command = schema.safeParse(input);
+  if (!command.success) return failure('invalid_spec');
   const { nodes, registry, actor } = context;
-  const response = await executeCommand(command, nodes, async (id) => registry.closeByTokenId(id, 4002), actor);
-  if (!response.ok) return failure(response.code);
-  const { nodeId, tokenId } = response;
-  return result(
-    'revoked' in response
-      ? { nodeId, tokenId, revoked: true, sessionClosed: response.sessionClosed }
-      : { nodeId, tokenId, name: response.name, token: response.token }
-  );
-}
-
-function parseCommand(name: string, input: unknown) {
-  switch (name) {
-    case 'v1_node_create': {
-      const parsed = createNodeSchema.safeParse(input);
-      if (parsed.success) return { type: 'node.create', ...parsed.data } as const;
-      break;
-    }
-    case 'v1_node_issue_token': {
-      const parsed = issueNodeTokenSchema.safeParse(input);
-      if (parsed.success) return { type: 'node.issue-token', ...parsed.data } as const;
-      break;
-    }
-    case 'v1_node_revoke': {
-      const parsed = revokeNodeTokenSchema.safeParse(input);
-      if (parsed.success) return { type: 'node.revoke', ...parsed.data } as const;
-    }
-  }
-  return undefined;
+  const response = await executeCommand(command.data, nodes, async (id) => registry.closeByTokenId(id, 4002), actor);
+  return response.ok ? result(response.value) : failure(response.code);
 }
 
 async function listNodes({ limit = 20, afterName = '' }: z.infer<typeof listSchema>, { nodes, registry }: Context) {

@@ -96,9 +96,10 @@ async function executeNodeCommand(
     log: (entry) => console.log(JSON.stringify(entry)),
   });
   if (!result.ok) return { ok: false, error: 'Command failed' };
-  if ('revoked' in result)
-    return result.sessionClosed ? { ok: true } : { ok: false, error: 'Revoked; session closure failed' };
-  return { ok: true, nodeId: result.nodeId, name: result.name, token: result.token };
+  const { value } = result;
+  if ('revoked' in value)
+    return value.sessionClosed ? { ok: true } : { ok: false, error: 'Revoked; session closure failed' };
+  return { ok: true, nodeId: value.nodeId, name: value.name, token: value.token };
 }
 
 function handle(

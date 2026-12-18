@@ -133,7 +133,7 @@ it('AT-H09 errors on unknown commands, ignores additive notifications and valida
 it('AT-H10 revokes connected sessions through the command boundary', async () => {
   const socket = await f.login();
   const closed = once(socket, 'close');
-  expect(await f.revoke()).toMatchObject({ ok: true, revoked: true, sessionClosed: true });
+  expect(await f.revoke()).toMatchObject({ ok: true, value: { revoked: true, sessionClosed: true } });
   expect(await closeCode(closed)).toBe(4002);
   expect(f.registry.current(f.credential.record.id)).toBeUndefined();
 });
