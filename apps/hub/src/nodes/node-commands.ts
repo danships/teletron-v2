@@ -1,46 +1,59 @@
-import { randomUUID } from 'node:crypto';
-import type { Command, Response } from '../control/control-messages.js';
+﻿import { randomUUID } from 'node:crypto';
+import type { Log } from '../sessions/session-registry.js';
+import type { NodeCommand } from './node-command-schema.js';
 import { createCredential } from './node-credentials.js';
-import type { NodeRepository } from './node-repository.js';
+import { NodeWriteError, type NodeRepository } from './node-repository.js';
+
+type Actor = { id: string; log: Log };
+type CloseTokenSession = (id: string) => Promise<boolean>;
 
 export async function executeCommand(
-  command: Extract<Command, { type: `node.${string}` }>,
+  command: NodeCommand,
   nodes: NodeRepository,
-  closeTokenSession: (id: string) => Promise<void>
-): Promise<Response> {
+  closeTokenSession: CloseTokenSession,
+  actor: Actor
+) {
+  const nodeId = command.type === 'node.create' ? randomUUID() : command.nodeId;
+  const tokenId = command.type === 'node.revoke' ? command.tokenId : randomUUID();
+  const audit = (outcome: string) =>
+    actor.log({ event: 'node-command', agentId: actor.id, operation: command.type, nodeId, tokenId, outcome });
   try {
     if (command.type === 'node.revoke') {
-      await nodes.revoke(command.nodeId, command.tokenId, new Date().toISOString());
-      if (!(await closeWithRetry(closeTokenSession, command.tokenId)))
-        return { ok: false, error: 'Revoked; session closure failed' };
-      console.log(`node.revoke node=${command.nodeId} token=${command.tokenId} success`);
-      return { ok: true };
+      await nodes.revoke(nodeId, tokenId, new Date().toISOString());
+      const sessionClosed = await closeWithRetry(closeTokenSession, tokenId);
+      audit(sessionClosed ? 'success' : 'session_close_failed');
+      return { ok: true, nodeId, tokenId, revoked: true, sessionClosed } as const;
     }
-    const credential = createCredential(command.grants);
-    const nodeId = command.type === 'node.create' ? randomUUID() : command.nodeId;
-    let name: string;
-    if (command.type === 'node.create') {
-      name = command.name;
-      await nodes.create({ node_id: nodeId, name, created_at: new Date().toISOString(), tokens: [credential.record] });
-    } else name = await nodes.issue(nodeId, credential.record);
-    console.log(`${command.type} node=${nodeId} token=${credential.record.id} success`);
-    return { ok: true, nodeId, name, token: credential.token };
-  } catch {
-    console.error(`${command.type} failed`);
-    return { ok: false, error: 'Command failed' };
+    const credential = createCredential(command.grants, tokenId);
+    const name = await pair(command, nodes, nodeId, credential);
+    audit('success');
+    return { ok: true, nodeId, name, tokenId, token: credential.token } as const;
+  } catch (error) {
+    const code = error instanceof NodeWriteError ? error.code : 'internal';
+    audit(code);
+    return { ok: false, code } as const;
   }
 }
 
-async function closeWithRetry(close: (id: string) => Promise<void>, id: string): Promise<boolean> {
-  try {
-    await close(id);
-    return true;
-  } catch {
+async function pair(
+  command: Exclude<NodeCommand, { type: 'node.revoke' }>,
+  nodes: NodeRepository,
+  nodeId: string,
+  credential: ReturnType<typeof createCredential>
+) {
+  if (command.type === 'node.issue-token') return nodes.issue(nodeId, credential.record);
+  const { name } = command;
+  await nodes.create({ node_id: nodeId, name, created_at: new Date().toISOString(), tokens: [credential.record] });
+  return name;
+}
+
+async function closeWithRetry(close: CloseTokenSession, id: string): Promise<boolean> {
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      await close(id);
-      return true;
+      if (await close(id)) return true;
     } catch {
-      return false;
+      // Retry the same token only. Its revocation is already durable.
     }
   }
+  return false;
 }

@@ -4,11 +4,10 @@ import {
   nodeIdSchema,
   nodeNameSchema,
   sceneSchema,
-  tokenGrantSchema,
-  tokenIdSchema,
 } from '@teletron/protocol';
 import { z } from 'zod';
 import { maxScheduleBytes, scheduleSceneReferenceSchema } from '../scheduling/schedule-config.js';
+import { nodeCommandSchemas } from '../nodes/node-command-schema.js';
 
 export const sceneCommand = z.strictObject({
   name: nodeNameSchema,
@@ -22,9 +21,7 @@ export const sceneReference = z.strictObject({ ok: z.literal(true), sceneId: z.s
 export type SceneReference = z.infer<typeof sceneReference>;
 
 export const commandSchema = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('node.create'), name: nodeNameSchema, grants: tokenGrantSchema }),
-  z.strictObject({ type: z.literal('node.revoke'), nodeId: nodeIdSchema, tokenId: tokenIdSchema }),
-  z.strictObject({ type: z.literal('node.issue-token'), nodeId: nodeIdSchema, grants: tokenGrantSchema }),
+  ...nodeCommandSchemas,
   sceneCommand.extend({ type: z.literal('scene.apply') }),
   sceneCommand.extend({ type: z.literal('scene.stage') }),
   z.strictObject({ type: z.literal('schedule.apply'), json: z.string() }),
