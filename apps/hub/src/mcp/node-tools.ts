@@ -33,6 +33,7 @@ const tools = Object.entries({
   name,
   description,
   inputSchema: { ...z.toJSONSchema(schema, { io: 'input' }), type: 'object' as const },
+  ...(name === 'v1_nodes_list' ? { annotations: { readOnlyHint: true } } : {}),
 }));
 const errors = {
   invalid_spec: 'Invalid tool arguments',
