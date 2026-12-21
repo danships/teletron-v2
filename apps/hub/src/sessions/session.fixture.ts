@@ -39,7 +39,11 @@ function makeScenes(nodes: NodeRepository) {
       return value;
     }),
   };
-  return new SceneRepository(nodes, sceneStorage as unknown as Repository<SceneRecord>);
+  return {
+    scenes: new SceneRepository(nodes, sceneStorage as unknown as Repository<SceneRecord>),
+    sceneStorage,
+    sceneRows,
+  };
 }
 export async function fixture(
   sources: SourceDefinition[] = [],
@@ -55,7 +59,7 @@ export async function fixture(
     update: vi.fn<(value: NodeRecord) => Promise<NodeRecord>>(async (value: NodeRecord) => Object.assign(node, value)),
   };
   const nodes = new NodeRepository(storage as unknown as Repository<NodeRecord>);
-  const scenes = makeScenes(nodes);
+  const { scenes, sceneStorage, sceneRows } = makeScenes(nodes);
   const cleanup: Mock<(id: string) => void> = vi.fn();
   const log: Mock<(entry: Record<string, string | number>) => void> = vi.fn();
   const server = createSessionServer(nodes, { cleanup, log, scenes, sources, onSceneDone, mcp: mcp || undefined });
@@ -94,7 +98,7 @@ export async function fixture(
     return closeCode(closed);
   };
   const revoke = () => revokeFixture({ nodeId: node.node_id, tokenId: credential.record.id }, nodes, server);
-  const state = { credential, node, nodes, scenes, storage, cleanup, log };
+  const state = { credential, node, nodes, scenes, storage, sceneStorage, sceneRows, cleanup, log };
   return { ...server, ...state, url, connect, login, hello, revoke, reject };
 }
 function revokeFixture(

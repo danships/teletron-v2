@@ -84,3 +84,4 @@ jobs:
           pnpm exec vitest run --config apps/hub/integration/vitest.config.ts
           integration/first-display.test.ts integration/scheduled-wall.test.ts apps/hub/integration/schedule.test.ts
           apps/hub/integration/agent-credentials.test.ts apps/hub/integration/mcp-node-tools.test.ts
+          apps/hub/integration/control.test.ts

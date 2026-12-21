@@ -1,21 +1,8 @@
-import {
-  capabilityInstanceSchema,
-  capabilityAddressSchema,
-  nodeIdSchema,
-  nodeNameSchema,
-  sceneSchema,
-} from '@teletron/protocol';
+import { capabilityAddressSchema, nodeIdSchema, nodeNameSchema } from '@teletron/protocol';
 import { z } from 'zod';
 import { maxScheduleBytes, scheduleSceneReferenceSchema } from '../scheduling/schedule-config.js';
 import { nodeCommandSchemas } from '../nodes/node-command-schema.js';
-
-export const sceneCommand = z.strictObject({
-  name: nodeNameSchema,
-  nodeId: nodeIdSchema,
-  instance: capabilityInstanceSchema,
-  scene: sceneSchema,
-});
-export type SceneCommand = z.infer<typeof sceneCommand>;
+import { sceneCommand } from '../scenes/scene-command.js';
 
 export const sceneReference = z.strictObject({ ok: z.literal(true), sceneId: z.string(), versionId: z.uuid() });
 export type SceneReference = z.infer<typeof sceneReference>;

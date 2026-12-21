@@ -1,12 +1,19 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import { DEFAULT_NEGOTIATED_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from '@modelcontextprotocol/sdk/types.js';
+import {
+  CallToolRequestSchema,
+  DEFAULT_NEGOTIATED_PROTOCOL_VERSION,
+  ListToolsRequestSchema,
+  SUPPORTED_PROTOCOL_VERSIONS,
+} from '@modelcontextprotocol/sdk/types.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { NodeRepository } from '../nodes/node-repository.js';
 import type { Log, SessionRegistry } from '../sessions/session-registry.js';
-import { registerNodeTools, type InventoryAudit } from './node-tools.js';
+import type { SceneRepository } from '../scenes/scene-repository.js';
+import { callNodeTool, nodeTools, type InventoryAudit } from './node-tools.js';
+import { callSceneTool, isSceneTool, sceneTools } from './scene-tools.js';
 
-export type NodeServices = { nodes: NodeRepository; registry: SessionRegistry };
+export type NodeServices = { nodes: NodeRepository; registry: SessionRegistry; scenes?: SceneRepository | undefined };
 type Context = NodeServices & { actor: { id: string; log: Log } };
 type ToolContext = Context & { inventory: InventoryAudit };
 
@@ -65,7 +72,15 @@ async function dispatch(response: ServerResponse, body: Buffer, headers: Headers
   }
   const server = new Server({ name: 'teletron', version: '0.1.0' }, { capabilities: { tools: {} } });
   const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
-  registerNodeTools(server, context);
+  const { scenes } = context;
+  server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: scenes ? [...nodeTools, ...sceneTools] : nodeTools,
+  }));
+  server.setRequestHandler(CallToolRequestSchema, ({ params }) =>
+    scenes && isSceneTool(params.name)
+      ? callSceneTool(params.name, params.arguments, { ...context, scenes })
+      : callNodeTool(params, context)
+  );
   try {
     await server.connect(transport);
     const request = new Request('http://localhost/mcp', { method: 'POST', headers });
