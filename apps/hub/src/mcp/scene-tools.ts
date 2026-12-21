@@ -41,7 +41,8 @@ const errors = {
   invalid_spec: 'Invalid scene or tool arguments',
   unavailable: 'Display unavailable',
   conflict: 'Display is scheduled or its revision has changed. Reread display status.',
-  outcome_unknown: 'Scene write outcome unknown. Reconcile display status and saved content before retrying.',
+  outcome_unknown:
+    'Scene write outcome unknown. Display status may help inspect the assignment. Stop if you cannot establish the original outcome. A newly observed revision does not authorize retrying the original write.',
   internal: 'Scene operation failed',
 };
 
