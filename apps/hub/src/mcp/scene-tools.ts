@@ -45,6 +45,8 @@ const errors = {
     'Scene write outcome unknown. Display status may help inspect the assignment. Stop if you cannot establish the original outcome. A newly observed revision does not authorize retrying the original write.',
   internal: 'Scene operation failed',
 };
+const stageOutcomeUnknown =
+  'Scene stage outcome unknown. Verify the saved content by name and version when the S3-PR5 scene history tools are available. Stop if you cannot establish the original outcome.';
 
 export function isSceneTool(name: string): name is SceneTool {
   return Object.hasOwn(definitions, name);
@@ -69,7 +71,8 @@ export async function callSceneTool(name: SceneTool, input: unknown, context: Co
   } catch (error) {
     const code = errorCode(error);
     audit(code);
-    return toolResult({ code, message: errors[code] }, true);
+    const message = code === 'outcome_unknown' && name === 'v1_scene_stage' ? stageOutcomeUnknown : errors[code];
+    return toolResult({ code, message }, true);
   }
 }
 
