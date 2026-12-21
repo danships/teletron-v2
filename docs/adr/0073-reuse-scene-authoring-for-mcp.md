@@ -19,3 +19,12 @@ MCP requires the guard at ingress. Local control retains the original arguments.
 Persist the author on new versions and reuse existing versions on identical retries.
 Project status from the current node record and session registry. Use the existing
 SDK and SuperSave APIs.
+
+## Rollout and rollback
+
+The rollout is forward-only for a store once the hub saves its first scene
+version with `actor` metadata. Local-control stage or apply can write that
+metadata even when MCP is disabled. Older hub binaries whose strict scene
+schema rejects `actor` may fail during startup on that store, even if the
+version is unassigned. To roll back the hub while keeping the store, use a
+build that can read scene versions containing `actor`.
