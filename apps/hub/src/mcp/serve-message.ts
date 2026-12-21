@@ -4,10 +4,11 @@ import { DEFAULT_NEGOTIATED_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { NodeRepository } from '../nodes/node-repository.js';
 import type { Log, SessionRegistry } from '../sessions/session-registry.js';
-import { registerNodeTools } from './node-tools.js';
+import { registerNodeTools, type InventoryAudit } from './node-tools.js';
 
 export type NodeServices = { nodes: NodeRepository; registry: SessionRegistry };
 type Context = NodeServices & { actor: { id: string; log: Log } };
+type ToolContext = Context & { inventory: InventoryAudit };
 
 export function rpcError(response: ServerResponse, code: number, message: string) {
   response
@@ -44,12 +45,13 @@ export async function serveMessage(request: IncomingMessage, response: ServerRes
       ? (version ?? DEFAULT_NEGOTIATED_PROTOCOL_VERSION)
       : 'unsupported'
   );
-  const operation = await dispatch(response, body, headers, context);
-  const { actor } = context;
-  actor.log({ event: 'mcp-request', agentId: actor.id, operation, status: response.statusCode });
+  const inventory: InventoryAudit = {};
+  const operation = await dispatch(response, body, headers, { ...context, inventory });
+  const audit = inventory.outcome ? { operation: 'v1_nodes_list', outcome: inventory.outcome } : { operation };
+  context.actor.log({ event: 'mcp-request', agentId: context.actor.id, ...audit, status: response.statusCode });
 }
 
-async function dispatch(response: ServerResponse, body: Buffer, headers: Headers, context: Context) {
+async function dispatch(response: ServerResponse, body: Buffer, headers: Headers, context: ToolContext) {
   let message: unknown;
   try {
     message = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));

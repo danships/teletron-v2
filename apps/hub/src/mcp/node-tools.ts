@@ -43,26 +43,29 @@ const errors = {
   internal: 'Node operation failed',
 };
 
-type Context = { nodes: NodeRepository; registry: SessionRegistry; actor: { id: string; log: Log } };
+export type InventoryAudit = { outcome?: 'success' | 'invalid_spec' | 'internal' };
+type Context = {
+  nodes: NodeRepository;
+  registry: SessionRegistry;
+  actor: { id: string; log: Log };
+  inventory: InventoryAudit;
+};
 
 export function registerNodeTools(server: Server, context: Context) {
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
   server.setRequestHandler(CallToolRequestSchema, ({ params }) => callTool(params, context));
 }
 
-async function callTool(
-  parameters: { name: string; arguments?: Record<string, unknown> | undefined },
-  context: Context
-) {
-  const { name, arguments: input } = parameters;
+async function callTool({ name, arguments: input }: z.infer<typeof CallToolRequestSchema>['params'], context: Context) {
   if (name === 'v1_nodes_list') {
     const parsed = listSchema.safeParse(input ?? {});
-    if (!parsed.success) return failure('invalid_spec');
-    try {
-      return result(await listNodes(parsed.data, context));
-    } catch {
-      return failure('internal');
-    }
+    const response = parsed.success
+      ? await listNodes(parsed.data, context)
+          .then((value) => result(value, false))
+          .catch(() => failure('internal'))
+      : failure('invalid_spec');
+    context.inventory.outcome = response.isError ? response.structuredContent.code : 'success';
+    return response;
   }
   if (!Object.hasOwn(writeTools, name)) return failure('invalid_spec');
   const [, schema] = writeTools[name as keyof typeof writeTools];
@@ -70,7 +73,7 @@ async function callTool(
   if (!command.success) return failure('invalid_spec');
   const { nodes, registry, actor } = context;
   const response = await executeCommand(command.data, nodes, async (id) => registry.closeByTokenId(id, 4002), actor);
-  return response.ok ? result(response.value) : failure(response.code);
+  return response.ok ? result(response.value, false) : failure(response.code);
 }
 
 async function listNodes({ limit = 20, afterName = '' }: z.infer<typeof listSchema>, { nodes, registry }: Context) {
@@ -103,10 +106,10 @@ function projectNode(node: NodeRecord, registry: SessionRegistry) {
   return { nodeId: node.node_id, name: node.name, tokens, displays };
 }
 
-function result(value: Record<string, unknown>, isError = false) {
+function result<T extends Record<string, unknown>, E extends boolean>(value: T, isError: E) {
   return { structuredContent: value, content: [{ type: 'text' as const, text: JSON.stringify(value) }], isError };
 }
 
-function failure(code: keyof typeof errors) {
+function failure<C extends keyof typeof errors>(code: C) {
   return result({ code, message: errors[code] }, true);
 }
