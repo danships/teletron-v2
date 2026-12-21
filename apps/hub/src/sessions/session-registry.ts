@@ -44,11 +44,15 @@ export class SessionRegistry {
   }
   closeByTokenId(id: string, code: number) {
     this.current(id)?.close(code);
+    return this.current(id) === undefined;
   }
-  readyDisplay(nodeId: string, address: string) {
+  readyDisplay(nodeId: string, address: string, tokenId?: string) {
     return [...this.sessions.values()].find(
       (session) =>
-        session.nodeId === nodeId && session.displayAddresses.includes(address) && this.readySessions.has(session.id)
+        session.nodeId === nodeId &&
+        (tokenId === undefined || session.tokenId === tokenId) &&
+        session.displayAddresses.includes(address) &&
+        this.readySessions.has(session.id)
     );
   }
   sceneDone(session: Session, body: DisplaySceneDoneBody) {

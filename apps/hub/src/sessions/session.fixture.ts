@@ -93,12 +93,21 @@ export async function fixture(
     socket.send(typeof input === 'string' || Buffer.isBuffer(input) ? input : JSON.stringify(input));
     return closeCode(closed);
   };
-  const revoke = () =>
-    executeCommand({ type: 'node.revoke', nodeId: node.node_id, tokenId: credential.record.id }, nodes, async (id) =>
-      server.registry.closeByTokenId(id, 4002)
-    );
+  const revoke = () => revokeFixture({ nodeId: node.node_id, tokenId: credential.record.id }, nodes, server);
   const state = { credential, node, nodes, scenes, storage, cleanup, log };
   return { ...server, ...state, url, connect, login, hello, revoke, reject };
+}
+function revokeFixture(
+  target: { nodeId: string; tokenId: string },
+  nodes: NodeRepository,
+  server: ReturnType<typeof createSessionServer>
+) {
+  return executeCommand(
+    { type: 'node.revoke', ...target },
+    nodes,
+    async (id) => server.registry.closeByTokenId(id, 4002),
+    { id: 'local-control', log: () => undefined }
+  );
 }
 export const closeCode = (promise: Promise<unknown[]>) => promise.then(([code]) => code);
 export async function request(socket: WebSocket, input: unknown) {

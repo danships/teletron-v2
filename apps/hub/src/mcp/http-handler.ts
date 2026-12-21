@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Log } from '../sessions/session-registry.js';
 import { readBody, rejectRequest } from './http-body.js';
-import { serveMessage } from './serve-message.js';
+import { serveMessage, type NodeServices } from './serve-message.js';
 
 const admissionLimit = 16;
 const jsonMedia = /^application\/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?$/i;
@@ -25,7 +25,7 @@ function validateHeaders(request: IncomingMessage, host: string) {
   return undefined;
 }
 
-export function createMcpHandler(options: McpOptions, log: Log) {
+export function createMcpHandler(options: McpOptions, log: Log, services: NodeServices) {
   const incomplete = new Map<IncomingMessage, () => void>();
   const active = new Set<Promise<void>>();
   let occupied = 0;
@@ -40,7 +40,7 @@ export function createMcpHandler(options: McpOptions, log: Log) {
     const body = await readBody(request, response);
     if (!body || stopping || response.destroyed) return;
     incomplete.delete(request);
-    await serveMessage(request, response, body, { id: agent.agent_id, log });
+    await serveMessage(request, response, body, { ...services, actor: { id: agent.agent_id, log } });
   }
 
   return {

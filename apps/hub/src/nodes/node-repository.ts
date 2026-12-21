@@ -1,6 +1,15 @@
 import type { Repository } from 'supersave';
 import { nodeSchema, tokenSchema, type NodeRecord, type TokenRecord } from './node-record.js';
 
+export class NodeWriteError extends Error {
+  constructor(
+    readonly code: 'unavailable' | 'conflict' | 'outcome_unknown',
+    message: string = code
+  ) {
+    super(message);
+  }
+}
+
 export class NodeRepository {
   private pendingAuthentications = 0;
   private queue: Promise<void> = Promise.resolve();
@@ -91,8 +100,12 @@ export class NodeRepository {
             row.tokens.some((token) => hashes.has(token.token_hash))
         )
       )
-        throw new Error('Node conflict');
-      await this.repository.create(node);
+        throw new NodeWriteError('conflict', 'Node conflict');
+      try {
+        await this.repository.create(node);
+      } catch {
+        throw new NodeWriteError('outcome_unknown');
+      }
     });
   }
 
@@ -101,9 +114,16 @@ export class NodeRepository {
       const rows = await this.read();
       const node = rows.find((row) => row.node_id === nodeId);
       const token = node?.tokens.find((entry) => entry.id === tokenId);
-      if (!node || !token || token.revoked_at !== null) throw new Error('Token unavailable');
+      if (!node || !token || token.revoked_at !== null) throw new NodeWriteError('unavailable', 'Token unavailable');
       token.revoked_at = timestamp;
-      await this.repository.update(nodeSchema.parse(node));
+      try {
+        await this.save(node);
+      } catch {
+        const saved = await this.read().catch(() => undefined);
+        const exact = saved?.find((row) => row.node_id === nodeId)?.tokens.find((entry) => entry.id === tokenId);
+        if (!exact) throw new NodeWriteError('outcome_unknown');
+        if (exact.revoked_at === null) throw new Error('Revocation did not commit');
+      }
     });
   }
 
@@ -112,14 +132,18 @@ export class NodeRepository {
       const token = tokenSchema.parse(input);
       const rows = await this.read();
       const node = rows.find((row) => row.node_id === nodeId);
+      if (!node) throw new NodeWriteError('unavailable');
       if (
-        !node ||
         token.revoked_at !== null ||
         node.tokens.some((entry) => entry.revoked_at === null) ||
         rows.some((row) => row.tokens.some((entry) => entry.token_hash === token.token_hash || entry.id === token.id))
       )
-        throw new Error('Token conflict');
-      await this.repository.update(nodeSchema.parse({ ...node, tokens: [...node.tokens, token] }));
+        throw new NodeWriteError('conflict', 'Token conflict');
+      try {
+        await this.save({ ...node, tokens: [...node.tokens, token] });
+      } catch {
+        throw new NodeWriteError('outcome_unknown');
+      }
       return node.name;
     });
   }

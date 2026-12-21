@@ -1,12 +1,14 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import {
-  DEFAULT_NEGOTIATED_PROTOCOL_VERSION,
-  ListToolsRequestSchema,
-  SUPPORTED_PROTOCOL_VERSIONS,
-} from '@modelcontextprotocol/sdk/types.js';
+import { DEFAULT_NEGOTIATED_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from '@modelcontextprotocol/sdk/types.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Log } from '../sessions/session-registry.js';
+import type { NodeRepository } from '../nodes/node-repository.js';
+import type { Log, SessionRegistry } from '../sessions/session-registry.js';
+import { registerNodeTools, type InventoryAudit } from './node-tools.js';
+
+export type NodeServices = { nodes: NodeRepository; registry: SessionRegistry };
+type Context = NodeServices & { actor: { id: string; log: Log } };
+type ToolContext = Context & { inventory: InventoryAudit };
 
 export function rpcError(response: ServerResponse, code: number, message: string) {
   response
@@ -20,7 +22,8 @@ function operationOf(message: unknown) {
     case 'initialize':
     case 'notifications/initialized':
     case 'ping':
-    case 'tools/list': {
+    case 'tools/list':
+    case 'tools/call': {
       return method;
     }
     default: {
@@ -29,12 +32,7 @@ function operationOf(message: unknown) {
   }
 }
 
-export async function serveMessage(
-  request: IncomingMessage,
-  response: ServerResponse,
-  body: Buffer,
-  actor: { id: string; log: Log }
-) {
+export async function serveMessage(request: IncomingMessage, response: ServerResponse, body: Buffer, context: Context) {
   const headers = new Headers({
     accept: request.headers.accept ?? '',
     'content-type': 'application/json',
@@ -47,11 +45,13 @@ export async function serveMessage(
       ? (version ?? DEFAULT_NEGOTIATED_PROTOCOL_VERSION)
       : 'unsupported'
   );
-  const operation = await dispatch(response, body, headers);
-  actor.log({ event: 'mcp-request', agentId: actor.id, operation, status: response.statusCode });
+  const inventory: InventoryAudit = {};
+  const operation = await dispatch(response, body, headers, { ...context, inventory });
+  const audit = inventory.outcome ? { operation: 'v1_nodes_list', outcome: inventory.outcome } : { operation };
+  context.actor.log({ event: 'mcp-request', agentId: context.actor.id, ...audit, status: response.statusCode });
 }
 
-async function dispatch(response: ServerResponse, body: Buffer, headers: Headers) {
+async function dispatch(response: ServerResponse, body: Buffer, headers: Headers, context: ToolContext) {
   let message: unknown;
   try {
     message = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
@@ -65,7 +65,7 @@ async function dispatch(response: ServerResponse, body: Buffer, headers: Headers
   }
   const server = new Server({ name: 'teletron', version: '0.1.0' }, { capabilities: { tools: {} } });
   const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
-  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [] }));
+  registerNodeTools(server, context);
   try {
     await server.connect(transport);
     const request = new Request('http://localhost/mcp', { method: 'POST', headers });

@@ -4,6 +4,7 @@ import { parseControlSocket } from '../config/control.js';
 import { WeatherConfigurationError } from '../config/weather.js';
 import { YoutubeConfigurationError } from '../config/youtube.js';
 import { executeCommand } from '../nodes/node-commands.js';
+import type { NodeCommand } from '../nodes/node-command-schema.js';
 import type { NodeRepository } from '../nodes/node-repository.js';
 import { commandSchema, MAX_BYTES, MAX_REQUEST_BYTES, type Command, type Response } from './control-messages.js';
 import { DisplayUnavailable, ScheduledDisplayConflict, type SceneRepository } from '../scenes/scene-repository.js';
@@ -58,7 +59,7 @@ function decodeCommand(input: Buffer, oversized: boolean): Command {
 async function dispatch(
   command: Command,
   nodes: NodeRepository,
-  closeSession: (id: string) => Promise<void>,
+  closeSession: (id: string) => Promise<void | boolean>,
   { scenes, schedules }: Services
 ): Promise<Response> {
   switch (command.type) {
@@ -80,15 +81,31 @@ async function dispatch(
       return executeSceneCommand(command, scenes);
     }
     default: {
-      return executeCommand(command, nodes, closeSession);
+      return executeNodeCommand(command, nodes, closeSession);
     }
   }
+}
+
+async function executeNodeCommand(
+  command: NodeCommand,
+  nodes: NodeRepository,
+  closeSession: (id: string) => Promise<void | boolean>
+): Promise<Response> {
+  const result = await executeCommand(command, nodes, async (id) => (await closeSession(id)) !== false, {
+    id: 'local-control',
+    log: (entry) => console.log(JSON.stringify(entry)),
+  });
+  if (!result.ok) return { ok: false, error: 'Command failed' };
+  const { value } = result;
+  if ('revoked' in value)
+    return value.sessionClosed ? { ok: true } : { ok: false, error: 'Revoked; session closure failed' };
+  return { ok: true, nodeId: value.nodeId, name: value.name, token: value.token };
 }
 
 function handle(
   socket: Socket,
   nodes: NodeRepository,
-  closeSession: (id: string) => Promise<void>,
+  closeSession: (id: string) => Promise<void | boolean>,
   services: Services
 ) {
   let input = Buffer.alloc(0);
@@ -120,7 +137,7 @@ function handle(
 export async function startControlServer(
   path: string,
   nodes: NodeRepository,
-  closeSession: (id: string) => Promise<void>,
+  closeSession: (id: string) => Promise<void | boolean>,
   services: Services = {}
 ) {
   await parseControlSocket(path);

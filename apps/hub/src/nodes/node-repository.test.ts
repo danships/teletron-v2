@@ -26,7 +26,7 @@ it('bounds queued and running authentications, releases capacity on failure, and
   const revoke = nodes.revoke('missing', 'missing', new Date().toISOString()).catch((error: unknown) => error);
   release();
   await Promise.all(pending);
-  expect(await revoke).toEqual(new Error('Token unavailable'));
+  expect(await revoke).toMatchObject({ message: 'Token unavailable', code: 'unavailable' });
   await expect(nodes.authenticate('hash', vi.fn())).rejects.toThrow('Unauthorized');
   expect(repository.getAll).toHaveBeenCalledTimes(18);
 });
