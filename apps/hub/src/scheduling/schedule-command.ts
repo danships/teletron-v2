@@ -21,8 +21,8 @@ async function validate(config: ScheduleConfig, scenes: SceneRepository, target?
 }
 
 export function previewSchedule(config: ScheduleConfig, at: string, nodes: NodeRepository, scenes: SceneRepository) {
-  return nodes.run(async () => {
-    await validate(config, scenes);
+  const readPreview = async () => {
+    await scenes.validateScheduleTarget(config, await scenes.scheduleDisplay(config.address));
     const { address, timeZone, fallback, playlists } = config;
     const window = createScheduleCalendar(config).match(Date.parse(at)) ?? null;
     const playlist = window?.playlist ?? null;
@@ -35,7 +35,8 @@ export function previewSchedule(config: ScheduleConfig, at: string, nodes: NodeR
         hasCondition: condition !== undefined,
       })) ?? [];
     return { address, timeZone, at, window, playlist, entries, fallback, activationRequired: true };
-  });
+  };
+  return expressionWorker.validate(config).then(() => nodes.run(readPreview));
 }
 
 function reconcile(
