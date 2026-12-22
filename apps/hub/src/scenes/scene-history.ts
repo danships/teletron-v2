@@ -30,12 +30,6 @@ export const sceneRollbackSchema = sceneGetSchema.extend({
 export type SceneRollback = z.infer<typeof sceneRollbackSchema>;
 export type SceneHistory = z.infer<typeof sceneHistorySchema>;
 
-export function requireScene(rows: SceneRecord[], id: string) {
-  const scene = rows.find((row) => row.id === id);
-  if (!scene) throw new SceneUnavailable('Scene unavailable');
-  return { ...scene, id };
-}
-
 export function versionMetadata(version: SceneVersion) {
   return {
     versionId: version.id,
@@ -48,15 +42,16 @@ export function versionMetadata(version: SceneVersion) {
   };
 }
 
-export function historyPage({ versions }: SceneRecord, { limit, beforeVersionId }: SceneHistory) {
+export function historyPage(rows: SceneRecord[], { sceneId, limit, beforeVersionId }: SceneHistory) {
+  const scene = rows.find(({ id }) => id === sceneId);
+  if (!scene) throw new SceneUnavailable('Scene unavailable');
+  const { versions } = scene;
   const end = beforeVersionId ? versions.findIndex(({ id }) => id === beforeVersionId) : versions.length;
   if (end < 0) throw new SceneUnavailable('Scene history cursor unavailable');
   const start = Math.max(0, end - limit);
+  const page = versions.slice(start, end).toReversed();
   return {
-    items: versions
-      .slice(start, end)
-      .toReversed()
-      .map((version) => versionMetadata(version)),
+    items: page.map((version) => versionMetadata(version)),
     nextBeforeVersionId: start > 0 ? versions[start]?.id : undefined,
   };
 }
@@ -64,7 +59,7 @@ export function historyPage({ versions }: SceneRecord, { limit, beforeVersionId 
 export type VersionMetadata = Omit<SceneVersion, 'id' | 'version' | 'spec'>;
 type Assignment = NonNullable<NodeRecord['assignments']>[number];
 
-function matchesRollback(version: SceneVersion, metadata: VersionMetadata) {
+export function matchesRollback(version: SceneVersion, metadata: VersionMetadata) {
   return (
     version.restored_from_version_id === metadata.restored_from_version_id &&
     version.rollback_address === metadata.rollback_address &&
@@ -81,9 +76,8 @@ export function committedRollback(
 ) {
   if (current?.scene_id !== sceneId || current.revision !== expectedRevision + 1) return undefined;
   const version = scene?.versions.find(({ id }) => id === current.scene_version_id);
-  if (version && matchesRollback(version, metadata))
-    return { sceneId, versionId: version.id, revision: current.revision };
-  return undefined;
+  if (!version || !matchesRollback(version, metadata)) return undefined;
+  return { sceneId, versionId: version.id, revision: current.revision };
 }
 
 export async function readScenes(scenes: Repository<SceneRecord>) {
@@ -97,31 +91,23 @@ export function resolveVersion(rows: SceneRecord[], sceneId: string, versionId: 
   return version;
 }
 
-function reusableVersion(version: SceneVersion, spec: Scene, metadata: VersionMetadata) {
-  return (
-    isDeepStrictEqual(version.spec, spec) &&
-    (metadata.restored_from_version_id === undefined || matchesRollback(version, metadata))
-  );
-}
-
 export async function saveVersion(
   scenes: Repository<SceneRecord>,
   scene: SceneRecord | undefined,
-  { name, spec, ...metadata }: VersionMetadata & { name: string; spec: Scene }
+  { name, spec, created_at, ...metadata }: VersionMetadata & { name: string; spec: Scene }
 ) {
   const latest = scene?.versions.at(-1);
-  let version = latest;
-  let saved = scene;
+  const version =
+    latest && !metadata.restored_from_version_id && isDeepStrictEqual(latest.spec, spec)
+      ? latest
+      : { id: randomUUID(), version: (latest?.version ?? 0) + 1, spec, created_at, ...metadata };
   try {
-    if (!saved || !version || !reusableVersion(version, spec, metadata)) {
-      version = { id: randomUUID(), version: (latest?.version ?? 0) + 1, spec, ...metadata };
-      saved = saved
-        ? await scenes.update({ ...saved, versions: [...saved.versions, version] })
-        : await scenes.create(sceneRecordSchema.parse({ name, created_at: metadata.created_at, versions: [version] }));
-    }
-    if (!saved.id) throw new Error('Scene has no storage ID');
-    resolveVersion(await readScenes(scenes), saved.id, version.id);
-    return { scene: { ...saved, id: saved.id }, version };
+    let saved = scene;
+    if (!saved) saved = await scenes.create(sceneRecordSchema.parse({ name, created_at, versions: [version] }));
+    else if (version !== latest) saved = await scenes.update({ ...saved, versions: [...saved.versions, version] });
+    const id = sceneId.parse(saved.id);
+    resolveVersion(await readScenes(scenes), id, version.id);
+    return { scene: { ...saved, id }, version };
   } catch (error) {
     throw new SceneWriteUncertain(error);
   }

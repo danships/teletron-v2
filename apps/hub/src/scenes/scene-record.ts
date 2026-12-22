@@ -4,11 +4,6 @@ import { z } from 'zod';
 export const sceneActorSchema = z.union([z.uuid(), z.literal('local-control')]);
 export type SceneActor = z.infer<typeof sceneActorSchema>;
 
-const rollbackSchema = z.strictObject({
-  restored_from_version_id: z.uuid(),
-  rollback_address: capabilityAddressSchema,
-  rollback_expected_revision: z.int().nonnegative(),
-});
 export const sceneVersionSchema = z
   .strictObject({
     id: z.uuid(),
@@ -16,14 +11,14 @@ export const sceneVersionSchema = z
     spec: sceneSchema,
     created_at: z.iso.datetime(),
     actor: sceneActorSchema.exactOptional(),
-    ...rollbackSchema.partial().shape,
+    restored_from_version_id: z.uuid().optional(),
+    rollback_address: capabilityAddressSchema.optional(),
+    rollback_expected_revision: z.int().nonnegative().optional(),
   })
-  .refine(({ actor, ...version }) => {
+  .refine((version) => {
     const fields = [version.restored_from_version_id, version.rollback_address, version.rollback_expected_revision];
-    return (
-      fields.every((value) => value === undefined) ||
-      (actor !== undefined && fields.every((value) => value !== undefined))
-    );
+    const present = fields.filter((field) => field !== undefined).length;
+    return present === 0 || (present === 3 && version.actor !== undefined);
   });
 export type SceneVersion = z.infer<typeof sceneVersionSchema>;
 

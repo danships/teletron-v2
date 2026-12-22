@@ -57,11 +57,8 @@ export class SceneRepository {
     const instance = address.slice(node.name.length + 1);
     const assignment = node.assignments?.find((item) => item.instance === instance);
     if (!assignment) return undefined;
-    const version = history.resolveVersion(
-      await history.readScenes(this.scenes),
-      assignment.scene_id,
-      assignment.scene_version_id
-    );
+    const rows = await history.readScenes(this.scenes);
+    const version = history.resolveVersion(rows, assignment.scene_id, assignment.scene_version_id);
     return { address, sceneRev: assignment.revision, scene: version.spec };
   }
 
@@ -129,7 +126,7 @@ export class SceneRepository {
   }
 
   async history(input: history.SceneHistory) {
-    return history.historyPage(history.requireScene(await history.readScenes(this.scenes), input.sceneId), input);
+    return history.historyPage(await history.readScenes(this.scenes), input);
   }
 
   async getVersion(sceneId: string, versionId: string) {
@@ -155,9 +152,12 @@ export class SceneRepository {
       if (committed) return committed;
       if (expectedRevision !== (current?.revision ?? 0)) throw new StaleSceneRevision('Display revision has changed');
       if (!previous) throw new history.SceneUnavailable('Scene unavailable');
-      const { spec } = history.resolveVersion(rows, sceneId, versionId);
+      const version = previous.versions.findLast((candidate) => history.matchesRollback(candidate, metadata));
+      const { spec } = version ?? history.resolveVersion(rows, sceneId, versionId);
       this.validateCandidate(node, instance, spec);
-      const saved = await history.saveVersion(this.scenes, previous, { name: previous.name, spec, ...metadata });
+      const saved = version
+        ? { scene: { ...previous, id: sceneId }, version }
+        : await history.saveVersion(this.scenes, previous, { name: previous.name, spec, ...metadata });
       const assignment = await this.assignVersion(saved, { node, current }, instance, metadata.created_at);
       return { sceneId, versionId: assignment.scene_version_id, revision: assignment.revision };
     });

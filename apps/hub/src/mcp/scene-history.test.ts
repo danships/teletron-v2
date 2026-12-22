@@ -88,7 +88,7 @@ it('AT-MCP04 finds unassigned scenes and bounds projected, exclusive history pag
   }
 });
 
-it.each(['content', 'assignment', 'publish'])(
+it.each(['content', 'pruned content', 'assignment', 'publish'])(
   'AT-MCP04 replays a rollback after %s acknowledgement failure',
   async (failure) => {
     const source = await stage();
@@ -97,7 +97,8 @@ it.each(['content', 'assignment', 'publish'])(
     const save = hub.nodes.save.bind(hub.nodes);
     const write = vi.spyOn(hub.nodes, 'save');
     const publish = vi.spyOn(hub.registry, 'publishScene');
-    if (failure === 'content') {
+    const contentOnly = failure === 'content' || failure === 'pruned content';
+    if (contentOnly) {
       hub.sceneStorage.update.mockImplementationOnce(async (record) => {
         await update(record);
         throw new Error('private storage detail');
@@ -117,7 +118,7 @@ it.each(['content', 'assignment', 'publish'])(
     const reference = { sceneId: source.sceneId, versionId: copy.id, revision: 1 };
     expect(copy.spec).toEqual(scene);
     expect(copy.id).not.toBe(source.versionId);
-    expect(await status()).toMatchObject({ assignment: failure === 'content' ? null : reference });
+    expect(await status()).toMatchObject({ assignment: contentOnly ? null : reference });
     const page = await call(history, { sceneId: source.sceneId, limit: 1 });
     expect(page['items']).toEqual([
       {
@@ -130,6 +131,12 @@ it.each(['content', 'assignment', 'publish'])(
         rollbackExpectedRevision: 0,
       },
     ]);
+    if (failure === 'pruned content') {
+      hub.sceneRows[0]!.versions.splice(0, 1);
+      await stage(changed);
+      await call(get, source, 'unavailable');
+      await call(rollback, { ...input, address: 'pi/other' }, 'unavailable');
+    }
     expect(await call(rollback, input)).toEqual(reference);
     expect(await status()).toMatchObject({ assignment: reference });
     expect(hub.sceneRows[0]!.versions).toHaveLength(2);
