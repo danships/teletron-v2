@@ -13,33 +13,28 @@ type Options = { actor: string; guard?: SaveGuard };
 type Target = Awaited<ReturnType<SceneRepository['scheduleDisplay']>>;
 const localControl: Options = { actor: 'local-control' };
 
-async function validate(config: ScheduleConfig, scenes: SceneRepository, target: Target) {
+async function validate(config: ScheduleConfig, scenes: SceneRepository, target?: Target) {
   await expressionWorker.validate(config);
+  target ??= await scenes.scheduleDisplay(config.address);
   await scenes.validateScheduleTarget(config, target);
+  return target;
 }
 
 export function previewSchedule(config: ScheduleConfig, at: string, nodes: NodeRepository, scenes: SceneRepository) {
   return nodes.run(async () => {
-    await validate(config, scenes, await scenes.scheduleDisplay(config.address));
-    const window = createScheduleCalendar(config).match(Date.parse(at));
-    const playlist = config.playlists.find(({ name }) => name === window?.playlist);
+    await validate(config, scenes);
+    const { address, timeZone, fallback, playlists } = config;
+    const window = createScheduleCalendar(config).match(Date.parse(at)) ?? null;
+    const playlist = window?.playlist ?? null;
+    const selected = playlists.find(({ name }) => name === playlist);
     const entries =
-      playlist?.entries.map(({ scene, duration, condition }) => ({
+      selected?.entries.map(({ scene, duration, condition }) => ({
         scene,
         duration:
           duration.kind === 'fixed' ? duration : { kind: duration.kind, minMs: duration.minMs, maxMs: duration.maxMs },
         hasCondition: condition !== undefined,
       })) ?? [];
-    return {
-      address: config.address,
-      timeZone: config.timeZone,
-      at,
-      window: window ?? null,
-      playlist: playlist?.name ?? null,
-      entries,
-      fallback: config.fallback,
-      activationRequired: true,
-    };
+    return { address, timeZone, at, window, playlist, entries, fallback, activationRequired: true };
   });
 }
 
@@ -71,7 +66,7 @@ export async function applySchedule(
 ) {
   const config = typeof input === 'string' ? parseScheduleConfigJson(Buffer.from(input)) : input;
   return nodes.run(async () => {
-    const target = await scenes.scheduleDisplay(config.address);
+    const target = options.guard ? await scenes.scheduleDisplay(config.address) : await validate(config, scenes);
     const { node, instance } = target;
     const schedules = node.schedules ?? [];
     const previous = schedules.find((item) => item.instance === instance);
@@ -79,7 +74,7 @@ export async function applySchedule(
     const candidate = versions.find(({ id }) => id === previous?.candidate_version_id);
     const replay = reconcile(versions, candidate, config, options);
     if (replay) return { address: config.address, versionId: replay.id };
-    await validate(config, scenes, target);
+    if (options.guard) await validate(config, scenes, target);
     const equal = candidate !== undefined && isDeepStrictEqual(candidate.config, config);
     const version = equal ? candidate : newVersion(config, options);
     if (!equal) {
@@ -91,17 +86,19 @@ export async function applySchedule(
         });
     }
     const reference = { versionId: version.id, address: config.address };
-    if (!options.guard)
-      console.log(
-        JSON.stringify({
-          event: 'schedule.apply',
-          ...reference,
-          nodeId: node.node_id,
-          outcome: equal ? 'no-op' : 'saved',
-        })
-      );
+    logLocalSave(options, node.node_id, reference, equal);
     return reference;
   });
+}
+
+function logLocalSave(
+  { guard }: Options,
+  nodeId: string,
+  reference: { versionId: string; address: string },
+  equal: boolean
+) {
+  if (guard) return;
+  console.log(JSON.stringify({ event: 'schedule.apply', ...reference, nodeId, outcome: equal ? 'no-op' : 'saved' }));
 }
 
 function appendCandidate(instance: string, version: ScheduleVersion, previous?: ScheduleRecord): ScheduleRecord {

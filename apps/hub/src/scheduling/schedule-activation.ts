@@ -243,8 +243,7 @@ export class ScheduleActivation {
       if (saved.node) await this.scenes.publishAssigned(saved.node, address);
       else this.registry.closeDisplay(next.node_id, address);
     }
-    if (saved.failure && (options.reportFailure !== false || !saved.committed))
-      throw new NodeWriteError('outcome_unknown');
+    if (saved.failure && (options.reportFailure !== false || !saved.committed)) throw saved.failure.error;
     return { address, revision: assignmentFor(next, address.slice(next.name.length + 1))!.revision };
   }
 
@@ -256,7 +255,9 @@ export class ScheduleActivation {
       const rows = await this.nodes.read().catch(() => []);
       const node = rows.find(({ node_id }) => node_id === next.node_id);
       const instance = address.slice(next.name.length + 1);
-      const failure = { error };
+      const failure = {
+        error: new NodeWriteError('outcome_unknown', error instanceof Error ? error.message : undefined),
+      };
       if (node && assignmentFor(node, instance)?.revision === assignmentFor(next, instance)?.revision)
         return { node, committed: true as const, failure };
       return { node, committed: false as const, failure };
