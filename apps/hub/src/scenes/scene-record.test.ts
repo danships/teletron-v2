@@ -35,6 +35,13 @@ it('validates stored scene versions and rejects malformed declarative data', () 
     ],
   };
   expect(sceneRecordSchema.safeParse(record).success).toBe(true);
+  const [version] = record.versions;
+  for (const actor of [randomUUID(), 'local-control']) {
+    expect(sceneRecordSchema.safeParse({ ...record, versions: [{ ...version, actor }] }).success).toBe(true);
+  }
+  for (const actor of ['123e4567-e89b-42d3-a456-42661417400z', 'other-control', null, 42]) {
+    expect(sceneRecordSchema.safeParse({ ...record, versions: [{ ...version, actor }] }).success).toBe(false);
+  }
   expect(sceneRecordSchema.safeParse({ ...record, versions: [] }).success).toBe(false);
   expect(sceneRecordSchema.safeParse({ ...record, extra: true }).success).toBe(false);
 });

@@ -10,6 +10,7 @@ import { SuperSave } from 'supersave';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDatabase } from '../src/db/database.js';
 import { nodeEntity } from '../src/db/schema/node.js';
+import { sceneEntity } from '../src/db/schema/scene.js';
 import { startControlServer } from '../src/control/control-server.js';
 import { sendControlCommand } from '../src/control/control-client.js';
 import { parseTestDatabaseUrl } from './test-database-url.js';
@@ -85,6 +86,15 @@ describe('control acceptance', () => {
     });
     const storedAfter = await rows.getAll();
     expect(storedAfter.find((entry) => entry.node_id === target.nodeId)).toEqual(before);
+    const scenes = await raw.addEntity(sceneEntity);
+    const sceneRows = await scenes.getAll();
+    expect(sceneRows.filter(({ name }) => name === 'stage-current' || name === 'stage-candidate')).toEqual(
+      expect.arrayContaining(
+        ['stage-current', 'stage-candidate'].map((name) =>
+          expect.objectContaining({ name, versions: [expect.objectContaining({ actor: 'local-control' })] })
+        )
+      )
+    );
   });
 
   it('applies a scene and reports safe CLI usage, input, validation and rejection errors', async () => {

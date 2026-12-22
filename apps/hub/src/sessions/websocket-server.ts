@@ -33,7 +33,7 @@ export function createSessionServer(
     (nodeId, address) => registry.closeDisplay(nodeId, address),
     (nodeId, address, bytes) => registry.canReceive(nodeId, address, bytes)
   );
-  const mcp = options.mcp && createMcpHandler(options.mcp, log, { nodes, registry });
+  const mcp = options.mcp && createMcpHandler(options.mcp, log, { nodes, registry, scenes: options.scenes });
   const ws = new WebSocketServer({ noServer: true, maxPayload: 65_536, perMessageDeflate: false });
   const listeners = createSessionListeners(ws, mcp?.request);
   ws.on('connection', (socket) =>

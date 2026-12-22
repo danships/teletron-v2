@@ -251,6 +251,7 @@ describe('scene assignment acceptance', () => {
       await repository.apply('wall', nodeId, 'hdmi', scene);
       const entry = {
         event: 'scene.apply',
+        actor: 'local-control',
         sceneId: applied.scene_id,
         versionId: applied.scene_version_id,
         nodeId,

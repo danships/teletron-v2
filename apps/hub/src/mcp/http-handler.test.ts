@@ -52,6 +52,10 @@ it('initializes at 2025-11-25 and provides stateless JSON discovery and ping', a
       'v1_node_create',
       'v1_node_issue_token',
       'v1_node_revoke',
+      'v1_scene_preview',
+      'v1_scene_stage',
+      'v1_scene_apply',
+      'v1_display_status',
     ]);
     expect(statuses).toEqual([200, 202, 200, 200]);
   } finally {
