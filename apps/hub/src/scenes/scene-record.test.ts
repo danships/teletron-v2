@@ -42,6 +42,20 @@ it('validates stored scene versions and rejects malformed declarative data', () 
   for (const actor of ['123e4567-e89b-42d3-a456-42661417400z', 'other-control', null, 42]) {
     expect(sceneRecordSchema.safeParse({ ...record, versions: [{ ...version, actor }] }).success).toBe(false);
   }
+  const provenance = {
+    restored_from_version_id: randomUUID(),
+    rollback_address: 'pi/hdmi',
+    rollback_expected_revision: 0,
+  };
+  const actor = randomUUID();
+  const parses = (metadata: object) =>
+    sceneRecordSchema.safeParse({ ...record, versions: [{ ...version, ...metadata }] }).success;
+  expect(parses({ ...provenance, actor })).toBe(true);
+  expect(parses(provenance)).toBe(false);
+  expect(parses({ actor, restored_from_version_id: provenance.restored_from_version_id })).toBe(false);
+  expect(parses({ ...provenance, actor, restored_from_version_id: 'invalid' })).toBe(false);
+  expect(parses({ ...provenance, actor, rollback_address: 'invalid' })).toBe(false);
+  expect(parses({ ...provenance, actor, rollback_expected_revision: -1 })).toBe(false);
   expect(sceneRecordSchema.safeParse({ ...record, versions: [] }).success).toBe(false);
   expect(sceneRecordSchema.safeParse({ ...record, extra: true }).success).toBe(false);
 });

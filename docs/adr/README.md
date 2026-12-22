@@ -89,6 +89,7 @@ This folder holds the architecture decisions for Teletron. The source for ADR-00
 | [ADR-072](0072-guard-agent-credential-recovery.md) | Guard recovery with the observed credential status | Proposed |
 | [ADR-073](0073-reuse-scene-authoring-for-mcp.md) | Reuse scene authoring for MCP | Proposed |
 | [ADR-074](0074-update-the-shared-mysql-driver.md) | Update the shared MySQL driver | Proposed |
+| [ADR-075](0075-reuse-scene-assignment-for-rollback.md) | Reuse scene assignment for rollback | Proposed |
 
 ## Deferred
 
