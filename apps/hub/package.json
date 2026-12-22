@@ -18,7 +18,7 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "@teletron/protocol": "workspace:*",
     "better-sqlite3": "12.11.1",
-    "mysql2": "3.24.6",
+    "mysql2": "3.25.0",
     "supersave": "1.0.0-beta4",
     "ws": "^8.23.0",
     "zod": "^4.6.7"
