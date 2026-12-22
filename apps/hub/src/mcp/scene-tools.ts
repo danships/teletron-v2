@@ -5,9 +5,15 @@ import { YoutubeConfigurationError } from '../config/youtube.js';
 import type { NodeRepository } from '../nodes/node-repository.js';
 import { sceneCommand } from '../scenes/scene-command.js';
 import {
+  SceneUnavailable,
+  SceneWriteUncertain,
+  sceneGetSchema,
+  sceneHistorySchema,
+  sceneRollbackSchema,
+} from '../scenes/scene-history.js';
+import {
   DisplayUnavailable,
   SceneFrameTooLarge,
-  SceneWriteUncertain,
   ScheduledDisplayConflict,
   StaleSceneRevision,
   type SceneRepository,
@@ -22,6 +28,10 @@ const definitions = {
   v1_scene_stage: ['Save a scene version for later use.', sceneCommand, false],
   v1_scene_apply: ['Assign a scene to a static display at its current revision.', sceneApplySchema, false],
   v1_display_status: ['Inspect a granted display and its current assignment revision.', displayStatusSchema, true],
+  v1_scene_find: ['Find a retained scene by name.', sceneCommand.pick({ name: true }), true],
+  v1_scene_history: ['List retained version metadata newest first.', sceneHistorySchema, true],
+  v1_scene_get: ['Read one retained scene version and its metadata.', sceneGetSchema, true],
+  v1_scene_rollback: ['Copy a retained scene version and assign it to a static display.', sceneRollbackSchema, false],
 } as const;
 export const sceneTools = Object.entries(definitions).map(([name, [description, schema, readOnlyHint]]) => ({
   name,
@@ -39,14 +49,12 @@ type Context = {
 };
 const errors = {
   invalid_spec: 'Invalid scene or tool arguments',
-  unavailable: 'Display unavailable',
+  unavailable: 'Display, scene, retained version or history cursor unavailable',
   conflict: 'Display is scheduled or its revision has changed. Reread display status.',
   outcome_unknown:
-    'Scene write outcome unknown. Display status may help inspect the assignment. Stop if you cannot establish the original outcome. A newly observed revision does not authorize retrying the original write.',
+    'Scene write outcome unknown. Verify staged content with scene find, history and get. For an assignment write, inspect display status and scene history. Replay a rollback only with its original arguments.',
   internal: 'Scene operation failed',
 };
-const stageOutcomeUnknown =
-  'Scene stage outcome unknown. Verify the saved content by name and version when the S3-PR5 scene history tools are available. Stop if you cannot establish the original outcome.';
 
 export function isSceneTool(name: string): name is SceneTool {
   return Object.hasOwn(definitions, name);
@@ -55,32 +63,45 @@ export function isSceneTool(name: string): name is SceneTool {
 export async function callSceneTool(name: SceneTool, input: unknown, context: Context) {
   const parsed = definitions[name][1].safeParse(input);
   const { actor } = context;
-  const { data } = parsed;
-  const target =
-    data && ('address' in data ? { address: data.address } : { nodeId: data.nodeId, instance: data.instance });
+  const target = auditTarget(parsed.data);
   const audit = (outcome: string, fields?: Record<string, string>) =>
     actor.log({ event: 'mcp-scene-tool', agentId: actor.id, operation: name, outcome, ...target, ...fields });
   try {
     if (!parsed.success) throw parsed.error;
     const value = await executeSceneTool(name, parsed.data, context);
-    audit(
-      'success',
-      'address' in value ? { address: value.address } : { sceneId: value.sceneId, versionId: value.versionId }
-    );
+    audit('success', {
+      ...('address' in value ? { address: value.address } : {}),
+      ...('sceneId' in value ? { sceneId: value.sceneId } : {}),
+      ...('versionId' in value ? { versionId: value.versionId } : {}),
+    });
     return toolResult(value, false);
   } catch (error) {
     const code = errorCode(error);
     audit(code);
-    const message = code === 'outcome_unknown' && name === 'v1_scene_stage' ? stageOutcomeUnknown : errors[code];
-    return toolResult({ code, message }, true);
+    return toolResult({ code, message: errors[code] }, true);
   }
 }
 
 type ToolInput = z.infer<(typeof definitions)[SceneTool][1]>;
 
+function auditTarget(data: ToolInput | undefined) {
+  if (!data) return {};
+  return {
+    ...('address' in data ? { address: data.address } : {}),
+    ...('nodeId' in data ? { nodeId: data.nodeId, instance: data.instance } : {}),
+    ...('sceneId' in data ? { sceneId: data.sceneId } : {}),
+  };
+}
+
 async function executeSceneTool(name: SceneTool, input: ToolInput, context: Context) {
   const { scenes, actor } = context;
+  if ('sceneId' in input) {
+    if ('address' in input) return scenes.rollback(input, actor.id);
+    if ('versionId' in input) return scenes.getVersion(input.sceneId, input.versionId);
+    return scenes.history(input);
+  }
   if ('address' in input) return displayStatus(input.address, context);
+  if (!('nodeId' in input)) return scenes.findRetainedScene(input.name);
   if ('expectedRevision' in input) {
     const result = await scenes.applyScene(input, { actor: actor.id, expectedRevision: input.expectedRevision });
     return { sceneId: result.scene_id, versionId: result.scene_version_id, revision: result.revision };
@@ -90,9 +111,7 @@ async function executeSceneTool(name: SceneTool, input: ToolInput, context: Cont
 
 function displayStatus(address: string, { nodes, registry, scenes }: Context) {
   return nodes.run(async () => {
-    const { node, instance } = await scenes.scheduleDisplay(address);
-    const assignment = node.assignments?.find((item) => item.instance === instance);
-    const schedule = node.schedules?.find((item) => item.instance === instance);
+    const { node, current: assignment, schedule } = await scenes.scheduleDisplay(address);
     const token = node.tokens.find(({ revoked_at }) => revoked_at === null)!;
     return {
       address,
@@ -107,7 +126,7 @@ function displayStatus(address: string, { nodes, registry, scenes }: Context) {
 }
 
 function errorCode(error: unknown): keyof typeof errors {
-  if (error instanceof DisplayUnavailable) return 'unavailable';
+  if (error instanceof DisplayUnavailable || error instanceof SceneUnavailable) return 'unavailable';
   if (error instanceof ScheduledDisplayConflict || error instanceof StaleSceneRevision) return 'conflict';
   if (error instanceof SceneWriteUncertain) return 'outcome_unknown';
   if (

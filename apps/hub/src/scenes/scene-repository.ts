@@ -1,22 +1,16 @@
-import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { sceneSchema, type Scene, type DisplaySceneSetBody } from '@teletron/protocol';
 import type { Repository } from 'supersave';
-import { retainVersions } from '../db/version-retention.js';
 import type { NodeRecord } from '../nodes/node-record.js';
 import type { NodeRepository } from '../nodes/node-repository.js';
 import { schedulePins, type ScheduleConfig } from '../scheduling/schedule-config.js';
-import { sceneRecordSchema, type SceneActor, type SceneRecord } from './scene-record.js';
+import type { SceneActor, SceneRecord, SceneVersion } from './scene-record.js';
+import * as history from './scene-history.js';
 import type { SceneCommand } from './scene-command.js';
 export class DisplayUnavailable extends Error {}
 export class ScheduledDisplayConflict extends Error {}
 export class StaleSceneRevision extends Error {}
 export class SceneFrameTooLarge extends Error {}
-export class SceneWriteUncertain extends Error {
-  constructor(cause: unknown) {
-    super(cause instanceof Error ? cause.message : 'Scene write outcome unknown', { cause });
-  }
-}
 
 type ApplyOptions = { actor: SceneActor; expectedRevision?: number };
 type Target = Awaited<ReturnType<SceneRepository['validateTarget']>>;
@@ -34,15 +28,16 @@ export class SceneRepository {
 
   async configureValidation(validate: (scene: Scene) => void) {
     await this.nodes.run(async () => {
-      const rows = await this.readScenes();
+      const rows = await history.readScenes(this.scenes);
       for (const node of await this.nodes.read()) {
         for (const assignment of node.assignments ?? [])
-          validate(this.resolveVersion(rows, assignment.scene_id, assignment.scene_version_id).spec);
+          validate(history.resolveVersion(rows, assignment.scene_id, assignment.scene_version_id).spec);
         const activePins = (node.schedules ?? []).flatMap((schedule) => {
           const active = schedule.versions.find(({ id }) => id === schedule.active_version_id);
           return active ? schedulePins(active.config) : [];
         });
-        for (const { sceneId, versionId } of activePins) validate(this.resolveVersion(rows, sceneId, versionId).spec);
+        for (const { sceneId, versionId } of activePins)
+          validate(history.resolveVersion(rows, sceneId, versionId).spec);
       }
       this.validateScene = validate;
     });
@@ -62,7 +57,11 @@ export class SceneRepository {
     const instance = address.slice(node.name.length + 1);
     const assignment = node.assignments?.find((item) => item.instance === instance);
     if (!assignment) return undefined;
-    const version = this.resolveVersion(await this.readScenes(), assignment.scene_id, assignment.scene_version_id);
+    const version = history.resolveVersion(
+      await history.readScenes(this.scenes),
+      assignment.scene_id,
+      assignment.scene_version_id
+    );
     return { address, sceneRev: assignment.revision, scene: version.spec };
   }
 
@@ -78,7 +77,7 @@ export class SceneRepository {
 
   preview({ nodeId, instance, scene }: SceneCommand) {
     return this.nodes.run(async () => {
-      const { node, schedule } = await this.validateTarget(nodeId, instance);
+      const { node, schedule } = await this.validateTarget(instance, 'node_id', nodeId);
       return {
         address: `${node.name}/${instance}`,
         scene,
@@ -94,11 +93,16 @@ export class SceneRepository {
 
   stageScene({ name, nodeId, instance, scene: spec }: SceneCommand, actor: SceneActor) {
     return this.nodes.run(async () => {
-      const { node } = await this.validateTarget(nodeId, instance);
+      const { node } = await this.validateTarget(instance, 'node_id', nodeId);
       this.validateCandidate(node, instance, spec);
       const previous = await this.findScene(name);
-      const { scene, version } = await this.saveVersion(name, previous, spec, { actor, now: new Date().toISOString() });
-      await this.prune(scene);
+      const { scene, version } = await history.saveVersion(this.scenes, previous, {
+        name,
+        spec,
+        actor,
+        created_at: new Date().toISOString(),
+      });
+      await history.pruneScene(scene, this.nodes, this.scenes);
       const reference = { sceneId: scene.id, versionId: version.id };
       console.log(
         JSON.stringify({
@@ -118,10 +122,51 @@ export class SceneRepository {
     return this.applyScene({ name, nodeId, instance, scene: sceneSchema.parse(input) }, { actor: 'local-control' });
   }
 
+  async findRetainedScene(name: string) {
+    const scene = await this.findScene(name);
+    if (!scene?.id) throw new history.SceneUnavailable('Scene unavailable');
+    return { sceneId: scene.id, latestVersionId: scene.versions.at(-1)!.id };
+  }
+
+  async history(input: history.SceneHistory) {
+    return history.historyPage(history.requireScene(await history.readScenes(this.scenes), input.sceneId), input);
+  }
+
+  async getVersion(sceneId: string, versionId: string) {
+    const version = history.resolveVersion(await history.readScenes(this.scenes), sceneId, versionId);
+    return { ...history.versionMetadata(version), scene: version.spec };
+  }
+
+  rollback(input: history.SceneRollback, actor: SceneActor) {
+    const { sceneId, versionId, address, expectedRevision } = input;
+    return this.nodes.run(async () => {
+      const { node, instance, current, schedule } = await this.scheduleDisplay(address);
+      if (schedule?.active_version_id) throw new ScheduledDisplayConflict('Display is scheduled');
+      const rows = await history.readScenes(this.scenes);
+      const metadata = {
+        actor,
+        restored_from_version_id: versionId,
+        rollback_address: address,
+        rollback_expected_revision: expectedRevision,
+        created_at: new Date().toISOString(),
+      };
+      const previous = rows.find(({ id }) => id === sceneId);
+      const committed = history.committedRollback(previous, current, input, metadata);
+      if (committed) return committed;
+      if (expectedRevision !== (current?.revision ?? 0)) throw new StaleSceneRevision('Display revision has changed');
+      if (!previous) throw new history.SceneUnavailable('Scene unavailable');
+      const { spec } = history.resolveVersion(rows, sceneId, versionId);
+      this.validateCandidate(node, instance, spec);
+      const saved = await history.saveVersion(this.scenes, previous, { name: previous.name, spec, ...metadata });
+      const assignment = await this.assignVersion(saved, { node, current }, instance, metadata.created_at);
+      return { sceneId, versionId: assignment.scene_version_id, revision: assignment.revision };
+    });
+  }
+
   applyScene(command: SceneCommand, { actor, expectedRevision }: ApplyOptions) {
     const { nodeId, instance } = command;
     return this.nodes.run(async () => {
-      const target = await this.validateTarget(nodeId, instance);
+      const target = await this.validateTarget(instance, 'node_id', nodeId);
       if (target.schedule?.active_version_id) throw new ScheduledDisplayConflict('Display is scheduled');
       if (expectedRevision !== undefined && expectedRevision !== (target.current?.revision ?? 0))
         throw new StaleSceneRevision('Display revision has changed');
@@ -157,7 +202,18 @@ export class SceneRepository {
       return { ...current, address, scene: stored.spec, changed: false };
     }
     const now = new Date().toISOString();
-    const { scene, version } = await this.saveVersion(name, previous, spec, { actor, now });
+    const saved = await history.saveVersion(this.scenes, previous, { name, spec, actor, created_at: now });
+    const assignment = await this.assignVersion(saved, { node, current }, instance, now);
+    return { ...assignment, address, scene: spec, changed: true };
+  }
+
+  private async assignVersion(
+    { scene, version }: { scene: SceneRecord & { id: string }; version: SceneVersion },
+    { node, current }: Pick<Target, 'node' | 'current'>,
+    instance: string,
+    now: string
+  ) {
+    const address = `${node.name}/${instance}`;
     const assignment = {
       instance,
       scene_id: scene.id,
@@ -173,17 +229,17 @@ export class SceneRepository {
     } catch (error) {
       this.pendingDelivery.add(address);
       this.recover(node.node_id, address);
-      throw new SceneWriteUncertain(error);
+      throw new history.SceneWriteUncertain(error);
     }
     this.deliver(node.node_id, { address, sceneRev: assignment.revision, scene: version.spec });
-    await this.prune(scene);
-    return { ...assignment, address, scene: spec, changed: true };
+    await history.pruneScene(scene, this.nodes, this.scenes);
+    return assignment;
   }
 
-  private async validateTarget(nodeId: string, instance: string) {
+  private async validateTarget(instance: string, key: 'node_id' | 'name', value: string) {
     const nodes = await this.nodes.read();
     const node = this.requireDisplay(
-      nodes.find((row) => row.node_id === nodeId),
+      nodes.find((row) => row[key] === value),
       instance
     );
     return {
@@ -206,19 +262,14 @@ export class SceneRepository {
   }
 
   async scheduleDisplay(address: string) {
-    const [name, instance = ''] = address.split('/');
-    const nodes = await this.nodes.read();
-    const node = this.requireDisplay(
-      nodes.find((row) => row.name === name),
-      instance
-    );
-    return { node, instance };
+    const [name = '', instance = ''] = address.split('/');
+    return { instance, ...(await this.validateTarget(instance, 'name', name)) };
   }
 
   async validatePins(node: NodeRecord, instance: string, pins: ReturnType<typeof schedulePins>) {
-    const rows = await this.readScenes();
+    const rows = await history.readScenes(this.scenes);
     for (const { sceneId, versionId, completionModuleId } of pins) {
-      const { spec } = this.resolveVersion(rows, sceneId, versionId);
+      const { spec } = history.resolveVersion(rows, sceneId, versionId);
       if (completionModuleId && !spec.modules.some(({ id, mode }) => id === completionModuleId && mode === 'local'))
         throw new Error('Completion module must reference a local module in the pinned scene');
       this.validateScene(spec);
@@ -250,19 +301,8 @@ export class SceneRepository {
   }
 
   private async findScene(name: string) {
-    const rows = await this.readScenes();
+    const rows = await history.readScenes(this.scenes);
     return rows.find((row) => row.name === name);
-  }
-
-  private async readScenes() {
-    const rows = await this.scenes.getAll();
-    return rows.map((row) => sceneRecordSchema.parse(row));
-  }
-
-  private resolveVersion(rows: SceneRecord[], sceneId: string, versionId: string) {
-    const version = rows.find((row) => row.id === sceneId)?.versions.find((item) => item.id === versionId);
-    if (!version) throw new Error('Assigned scene unavailable');
-    return version;
   }
 
   private matchingVersion(
@@ -284,46 +324,5 @@ export class SceneRepository {
     );
     if (!node || !granted) throw new DisplayUnavailable('Display unavailable');
     return node;
-  }
-
-  private async saveVersion(
-    name: string,
-    scene: SceneRecord | undefined,
-    spec: Scene,
-    { actor, now }: { actor: SceneActor; now: string }
-  ) {
-    const latest = scene?.versions.at(-1);
-    let version = latest;
-    let saved = scene;
-    try {
-      if (!saved || !version || !isDeepStrictEqual(version.spec, spec)) {
-        version = { id: randomUUID(), version: (latest?.version ?? 0) + 1, spec, created_at: now, actor };
-        saved = saved
-          ? await this.scenes.update({ ...saved, versions: [...saved.versions, version] })
-          : await this.scenes.create(sceneRecordSchema.parse({ name, created_at: now, versions: [version] }));
-      }
-      if (!saved.id) throw new Error('Scene has no storage ID');
-      this.resolveVersion(await this.readScenes(), saved.id, version.id);
-      return { scene: { ...saved, id: saved.id }, version };
-    } catch (error) {
-      throw new SceneWriteUncertain(error);
-    }
-  }
-
-  private async prune(scene: SceneRecord) {
-    try {
-      const nodes = await this.nodes.read();
-      const assignments = nodes.flatMap(({ assignments }) => assignments ?? []);
-      const schedules = nodes.flatMap(({ schedules }) => schedules ?? []);
-      const pins = schedules.flatMap(({ versions }) => versions.flatMap(({ config }) => schedulePins(config)));
-      const referenced = new Set([
-        ...assignments.map(({ scene_version_id }) => scene_version_id),
-        ...pins.map(({ versionId }) => versionId),
-      ]);
-      const retained = retainVersions(scene.versions, referenced);
-      if (retained.length !== scene.versions.length) await this.scenes.update({ ...scene, versions: retained });
-    } catch {
-      // Retaining extra history is safe if pruning fails.
-    }
   }
 }
