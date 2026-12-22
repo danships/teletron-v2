@@ -1,6 +1,6 @@
 import type { DisplaySceneDoneBody, DisplaySceneSetBody } from '@teletron/protocol';
 import type { NodeRecord } from '../nodes/node-record.js';
-import type { NodeRepository } from '../nodes/node-repository.js';
+import { NodeWriteError, type NodeRepository } from '../nodes/node-repository.js';
 import type { SceneRepository } from '../scenes/scene-repository.js';
 import type { Log, Session, SessionRegistry } from '../sessions/session-registry.js';
 import type { SourceRunner } from '../sources/source-runner.js';
@@ -65,12 +65,14 @@ export class ScheduleActivation {
     );
   }
 
-  enable(address: string) {
+  enable(address: string, expectedCandidateVersionId?: string) {
     return this.nodes.run(async () => {
       const { node, instance } = await this.scenes.scheduleDisplay(address);
       const schedule = scheduleFor(node, instance);
+      if (expectedCandidateVersionId !== undefined && schedule?.candidate_version_id !== expectedCandidateVersionId)
+        throw new NodeWriteError('conflict');
       const version = schedule?.versions.find(({ id }) => id === schedule.candidate_version_id);
-      if (!version) throw new Error('Schedule unavailable');
+      if (!version) throw new NodeWriteError('unavailable', 'Schedule unavailable');
       await this.scenes.validatePins(node, instance, schedulePins(version.config));
       const current = assignmentFor(node, instance);
       if (schedule?.active_version_id === version.id && current) return { address, revision: current.revision };
@@ -78,7 +80,7 @@ export class ScheduleActivation {
       const session = this.registry.readyDisplay(node.node_id, address);
       const active = () => this.registry.readyDisplay(node.node_id, address) === session;
       const cursor = await this.select(select);
-      if (!active()) throw new Error('Schedule activation superseded');
+      if (!active()) throw new NodeWriteError('conflict', 'Schedule activation superseded');
       const next = effective(node, instance, cursor.scene, { active: version.id });
       return this.change(
         next,
@@ -92,10 +94,13 @@ export class ScheduleActivation {
     });
   }
 
-  disable(address: string, pin: ScheduleSceneReference) {
+  disable(address: string, pin: ScheduleSceneReference, expectedActiveVersionId?: string | null) {
     return this.nodes.run(async () => {
       const { node, instance } = await this.scenes.scheduleDisplay(address);
-      if (!scheduleFor(node, instance)) throw new Error('Schedule unavailable');
+      const schedule = scheduleFor(node, instance);
+      if (expectedActiveVersionId !== undefined && (schedule?.active_version_id ?? null) !== expectedActiveVersionId)
+        throw new NodeWriteError('conflict');
+      if (!schedule) throw new NodeWriteError('unavailable', 'Schedule unavailable');
       await this.scenes.validatePins(node, instance, [pin]);
       const next = effective(node, instance, pin, {});
       if (next === node) return { address, revision: assignmentFor(node, instance)!.revision };
@@ -238,7 +243,8 @@ export class ScheduleActivation {
       if (saved.node) await this.scenes.publishAssigned(saved.node, address);
       else this.registry.closeDisplay(next.node_id, address);
     }
-    if (saved.failure && (options.reportFailure !== false || !saved.committed)) throw saved.failure.error;
+    if (saved.failure && (options.reportFailure !== false || !saved.committed))
+      throw new NodeWriteError('outcome_unknown');
     return { address, revision: assignmentFor(next, address.slice(next.name.length + 1))!.revision };
   }
 

@@ -7,6 +7,8 @@ export const scheduleVersionSchema = z.strictObject({
   config: scheduleConfigSchema,
   actor: z.string().min(1),
   created_at: z.iso.datetime(),
+  save_request_id: z.uuid().optional(),
+  save_expected_candidate_version_id: z.uuid().nullable().optional(),
 });
 export type ScheduleVersion = z.infer<typeof scheduleVersionSchema>;
 

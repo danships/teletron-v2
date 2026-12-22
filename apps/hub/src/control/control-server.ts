@@ -65,7 +65,7 @@ async function dispatch(
   switch (command.type) {
     case 'schedule.apply': {
       if (!scenes) throw new Error('Scene service unavailable');
-      return { ok: true, ...(await applySchedule(command.json, nodes, scenes)) };
+      return { ok: true, ...(await applySchedule(command.json, nodes, scenes, { actor: 'local-control' })) };
     }
     case 'schedule.enable':
     case 'schedule.disable': {
