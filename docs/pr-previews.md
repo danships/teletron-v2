@@ -88,8 +88,9 @@ bash scripts/preview/smoke.sh
 The smoke check verifies startup with conflicting hub settings, seeded SQLite
 tables, rejection of `/mcp` on both listeners, cleanup on SIGTERM and startup
 failure, and rejection of SQLite by the production entry point. It also
-replaces the preview container and verifies a fresh display identity over
-the renderer's HTTP and SSE routes.
+replaces the preview container and compares the display addresses received
+over SSE at `/events` to verify a fresh identity. HTTP requests verify the
+renderer page and its assets.
 
 Before the live test, the repository owner must verify that an applicable
 GitHub Actions event policy explicitly permits `pull_request_target` for the

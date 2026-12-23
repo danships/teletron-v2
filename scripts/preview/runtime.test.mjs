@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { get } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -13,6 +14,43 @@ import { promisify } from 'node:util';
 const hub = 'http://127.0.0.1:8080';
 const renderer = 'http://127.0.0.1:8081';
 const run = promisify(execFile);
+
+// Run hooks in the child so the checks observe the launcher's actual teardown.
+function preload(hook) {
+  const source = `await (${hook})();`;
+  return [
+    '--import',
+    `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`,
+    'scripts/preview/start.mjs',
+  ];
+}
+
+async function checkShutdownOrder() {
+  const { default: fs } = await import('node:fs/promises');
+  const { syncBuiltinESMExports } = await import('node:module');
+  const { subscribe } = await import('node:diagnostics_channel');
+  const { createServer } = await import('node:net');
+  const { once } = await import('node:events');
+  const { default: assert } = await import('node:assert/strict');
+  let closed = false;
+  subscribe('http.server.request.start', ({ request, response }) => {
+    if (!request.headers['x-preview-test-hold']) return;
+    request.socket.once('close', () => (closed = true));
+    response.end = () => response;
+    process.kill(process.pid, 'SIGTERM');
+  });
+  const remove = fs.rm;
+  fs.rm = async (...args) => {
+    assert.ok(closed, 'Renderer request must close before removing fixture');
+    for (const port of [8080, 8081]) {
+      const server = createServer();
+      await once(server.listen(port, '127.0.0.1'), 'listening');
+      await new Promise((resolve) => server.close(resolve));
+    }
+    return remove(...args);
+  };
+  syncBuiltinESMExports();
+}
 
 function launch(t, args, env) {
   const child = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -65,7 +103,7 @@ test(
   { timeout: 15000 },
   async (t) => {
     const { directory, env } = await fixture(t);
-    const { child, exited } = launch(t, ['scripts/preview/start.mjs'], env);
+    const { exited } = launch(t, preload(checkShutdownOrder), env);
     const state = await waitForCache(directory);
     assert.deepEqual(await readdir(directory), [basename(state)]);
     assert.ok((await readdir(state, { withFileTypes: true })).every((entry) => entry.isFile()));
@@ -83,15 +121,42 @@ test(
       assert.equal(response.status, 404);
       assert.equal(await response.text(), '');
     }
-    child.kill('SIGTERM');
+    const pending = get(renderer, { headers: { 'X-Preview-Test-Hold': 'true' } });
+    t.after(() => pending.destroy());
+    const [error] = await once(pending, 'error');
+    assert.equal(error.code, 'ECONNRESET');
     assert.deepEqual(await exited, [0, null]);
     assert.deepEqual(await readdir(directory), []);
-    await (
-      await listen(8080)
-    )();
-    await (
-      await listen(8081)
-    )();
+  }
+);
+
+test(
+  'SIGTERM after handlers are installed during setup exits cleanly and removes the fixture',
+  { timeout: 10000 },
+  async (t) => {
+    const { directory, env } = await fixture(t);
+    const { exited } = launch(
+      t,
+      preload(async () => {
+        const { default: fs } = await import('node:fs/promises');
+        const { syncBuiltinESMExports } = await import('node:module');
+        const { once } = await import('node:events');
+        const { default: assert } = await import('node:assert/strict');
+        const create = fs.mkdtemp;
+        fs.mkdtemp = async (...args) => {
+          const directory = await create(...args);
+          assert.equal(process.listenerCount('SIGTERM'), 1);
+          const delivered = once(process, 'SIGTERM');
+          process.kill(process.pid, 'SIGTERM');
+          await delivered;
+          return directory;
+        };
+        syncBuiltinESMExports();
+      }),
+      env
+    );
+    assert.deepEqual(await exited, [0, null]);
+    assert.deepEqual(await readdir(directory), []);
   }
 );
 

@@ -79,12 +79,15 @@ async function main() {
     await stopped;
   } finally {
     try {
-      await stopNode?.();
+      try {
+        await stopNode?.();
+      } finally {
+        await hub?.close();
+      }
     } finally {
       try {
-        await hub?.close();
-      } finally {
         if (directory) await rm(directory, { recursive: true, force: true });
+      } finally {
         for (const signal of ['SIGINT', 'SIGTERM']) process.off(signal, stop);
       }
     }

@@ -109,8 +109,9 @@ export async function startNode(environment: NodeJS.ProcessEnv, options: Options
   return () => {
     stopped = true;
     clearTimeout(retry);
-    renderer?.close();
-    return current?.close();
+    return Promise.resolve()
+      .then(() => current?.close())
+      .finally(() => renderer?.close());
   };
 }
 

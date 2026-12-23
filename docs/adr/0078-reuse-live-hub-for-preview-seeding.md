@@ -28,3 +28,12 @@ transports disabled. Preview owns the fixture and removes it and the node cache
 after shutting down. ADR-059 continues to govern the renderer and preview
 hosting. The production entry point retains its MySQL configuration and
 existing control paths for this ticket.
+
+## Consequences
+
+- Preview seeding exercises live persistence and scene delivery with both
+  control transports disabled.
+- The launcher owns shutdown of the in-process node and hub before fixture
+  removal. Renderer shutdown closes outstanding HTTP and SSE connections.
+- Revisit the in-process bootstrap if the preview needs a separate hub
+  process or additional services.
