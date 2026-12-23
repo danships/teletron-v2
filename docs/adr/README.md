@@ -92,6 +92,7 @@ This folder holds the architecture decisions for Teletron. The source for ADR-00
 | [ADR-075](0075-reuse-scene-assignment-for-rollback.md) | Reuse scene assignment for rollback | Proposed |
 | [ADR-076](0076-reuse-schedule-commands-for-mcp.md) | Reuse schedule commands for MCP | Proposed |
 | [ADR-077](0077-reuse-schedule-candidates-for-rollback.md) | Reuse schedule candidates for rollback | Proposed |
+| [ADR-078](0078-reuse-live-hub-for-preview-seeding.md) | Reuse the live hub for preview seeding | Proposed |
 
 ## Deferred
 
