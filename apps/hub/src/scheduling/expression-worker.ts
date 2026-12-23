@@ -1,7 +1,9 @@
 import { once } from 'node:events';
 import { Worker } from 'node:worker_threads';
 import type { Job, Reply, Scan } from './cel-worker.js';
-import { entryExpressions, scheduleExpressions, type ScheduleConfig } from './schedule-config.js';
+import { entryExpressions, InvalidSchedule, scheduleExpressions, type ScheduleConfig } from './schedule-config.js';
+
+export class ScheduleValidationBusy extends Error {}
 
 function message(worker: Worker, timeout: number) {
   return once(worker, 'message', { signal: AbortSignal.timeout(timeout) }).then(([value]: unknown[]) => value);
@@ -12,7 +14,7 @@ class ExpressionWorker {
   private busy = false;
 
   private async request(job: Job, timeout: number): Promise<Reply> {
-    if (this.busy) throw new Error('Expression evaluation unavailable');
+    if (this.busy) throw new ScheduleValidationBusy('Expression evaluation unavailable');
     this.busy = true;
     let worker = this.worker;
     try {
@@ -33,10 +35,10 @@ class ExpressionWorker {
       worker.ref();
       worker.postMessage(job);
       return (await message(worker, timeout)) as Reply;
-    } catch (error) {
+    } catch {
       this.worker = undefined;
       await worker?.terminate();
-      throw error;
+      throw new ScheduleValidationBusy('Expression worker unavailable');
     } finally {
       worker?.unref();
       this.busy = false;
@@ -47,7 +49,7 @@ class ExpressionWorker {
     const sources = [...new Set(scheduleExpressions(config))];
     for (let start = 0; start < sources.length; start += 128) {
       const { valid } = await this.request({ kind: 'compile', sources: sources.slice(start, start + 128) }, 250);
-      if (!valid) throw new Error('Invalid playlist expression');
+      if (!valid) throw new InvalidSchedule('Invalid playlist expression');
     }
   }
 
@@ -63,3 +65,4 @@ class ExpressionWorker {
 }
 
 export const expressionWorker = new ExpressionWorker();
+export const previewExpressionWorker = new ExpressionWorker();

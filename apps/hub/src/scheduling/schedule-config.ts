@@ -7,6 +7,7 @@ export const weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as con
 export const minutesPerDay = 24 * 60;
 
 export const maxScheduleBytes = 256 * 1024;
+export class InvalidSchedule extends Error {}
 const maxWindows = 64;
 const maxPlaylistEntries = 64;
 const nameSchema = z
@@ -163,13 +164,13 @@ export function schedulePins(config: ScheduleConfig): (ScheduleSceneReference & 
 /** Validates the original file bytes before decoding or parsing the schedule. */
 export function parseScheduleConfigJson(bytes: Uint8Array): ScheduleConfig {
   if (bytes.byteLength > maxScheduleBytes) {
-    throw new Error(`Schedule JSON exceeds ${maxScheduleBytes} bytes`);
+    throw new InvalidSchedule(`Schedule JSON exceeds ${maxScheduleBytes} bytes`);
   }
   let input: unknown;
   try {
     input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch {
-    throw new Error('Invalid schedule JSON');
+    throw new InvalidSchedule('Invalid schedule JSON');
   }
   return scheduleConfigSchema.parse(input);
 }

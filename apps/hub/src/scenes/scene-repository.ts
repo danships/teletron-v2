@@ -3,7 +3,7 @@ import { sceneSchema, type Scene, type DisplaySceneSetBody } from '@teletron/pro
 import type { Repository } from 'supersave';
 import type { NodeRecord } from '../nodes/node-record.js';
 import type { NodeRepository } from '../nodes/node-repository.js';
-import { schedulePins, type ScheduleConfig } from '../scheduling/schedule-config.js';
+import { InvalidSchedule, schedulePins, type ScheduleConfig } from '../scheduling/schedule-config.js';
 import type { SceneActor, SceneRecord, SceneVersion } from './scene-record.js';
 import * as history from './scene-history.js';
 import type { SceneCommand } from './scene-command.js';
@@ -255,10 +255,8 @@ export class SceneRepository {
   }
 
   // The caller holds the node write queue while validating and saving the candidate.
-  async validateScheduleTarget(config: ScheduleConfig) {
-    const target = await this.scheduleDisplay(config.address);
-    await this.validatePins(target.node, target.instance, schedulePins(config));
-    return target;
+  validateScheduleTarget(config: ScheduleConfig, { node, instance }: Target & { instance: string }) {
+    return this.validatePins(node, instance, schedulePins(config));
   }
 
   async scheduleDisplay(address: string) {
@@ -271,7 +269,7 @@ export class SceneRepository {
     for (const { sceneId, versionId, completionModuleId } of pins) {
       const { spec } = history.resolveVersion(rows, sceneId, versionId);
       if (completionModuleId && !spec.modules.some(({ id, mode }) => id === completionModuleId && mode === 'local'))
-        throw new Error('Completion module must reference a local module in the pinned scene');
+        throw new InvalidSchedule('Completion module must reference a local module in the pinned scene');
       this.validateScene(spec);
       this.validateFrame(node, instance, spec, completionModuleId);
     }

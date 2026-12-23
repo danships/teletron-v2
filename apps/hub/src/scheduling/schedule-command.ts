@@ -1,43 +1,123 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { retainVersions } from '../db/version-retention.js';
-import type { NodeRepository } from '../nodes/node-repository.js';
+import { NodeWriteError, type NodeRepository } from '../nodes/node-repository.js';
 import type { SceneRepository } from '../scenes/scene-repository.js';
-import { parseScheduleConfigJson } from './schedule-config.js';
-import { expressionWorker } from './expression-worker.js';
+import { parseScheduleConfigJson, type ScheduleConfig } from './schedule-config.js';
+import { expressionWorker, previewExpressionWorker } from './expression-worker.js';
+import { createScheduleCalendar } from './schedule-calendar.js';
+import type { ScheduleRecord, ScheduleVersion } from './schedule-record.js';
 
-export async function applySchedule(json: string, nodes: NodeRepository, scenes: SceneRepository) {
-  const config = parseScheduleConfigJson(Buffer.from(json));
+type SaveGuard = { requestId: string; expectedCandidateVersionId: string | null };
+type Options = { actor: string; guard?: SaveGuard };
+type Target = Awaited<ReturnType<SceneRepository['scheduleDisplay']>>;
+const localControl: Options = { actor: 'local-control' };
+
+async function validate(config: ScheduleConfig, scenes: SceneRepository, target?: Target) {
+  await expressionWorker.validate(config);
+  target ??= await scenes.scheduleDisplay(config.address);
+  await scenes.validateScheduleTarget(config, target);
+  return target;
+}
+
+export function previewSchedule(config: ScheduleConfig, at: string, nodes: NodeRepository, scenes: SceneRepository) {
+  return previewExpressionWorker.validate(config).then(async () => {
+    await nodes.run(async () => scenes.validateScheduleTarget(config, await scenes.scheduleDisplay(config.address)));
+    const { address, timeZone, fallback, playlists } = config;
+    const window = createScheduleCalendar(config).match(Date.parse(at)) ?? null;
+    const playlist = window?.playlist ?? null;
+    const selected = playlists.find(({ name }) => name === playlist);
+    const entries = (selected?.entries ?? []).map(({ scene, duration: timing, condition }) => ({
+      scene,
+      duration: timing.kind === 'fixed' ? timing : { kind: timing.kind, minMs: timing.minMs, maxMs: timing.maxMs },
+      hasCondition: condition !== undefined,
+    }));
+    return { address, timeZone, at, window, playlist, entries, fallback, activationRequired: true };
+  });
+}
+
+function reconcile(
+  versions: ScheduleVersion[],
+  candidate: ScheduleVersion | undefined,
+  config: ScheduleConfig,
+  { actor, guard }: Options
+) {
+  if (!guard) return undefined;
+  const candidateId = candidate?.id ?? null;
+  const { requestId, expectedCandidateVersionId } = guard;
+  const prior = versions.find((version) => version.actor === actor && version.save_request_id === requestId);
+  if (!prior && candidateId === expectedCandidateVersionId) return undefined;
+  if (
+    prior?.id === candidateId &&
+    prior.save_expected_candidate_version_id === expectedCandidateVersionId &&
+    isDeepStrictEqual(prior.config, config)
+  )
+    return prior;
+  throw new NodeWriteError('conflict');
+}
+
+export async function applySchedule(
+  input: string | ScheduleConfig,
+  nodes: NodeRepository,
+  scenes: SceneRepository,
+  options = localControl
+) {
+  const config = typeof input === 'string' ? parseScheduleConfigJson(Buffer.from(input)) : input;
   return nodes.run(async () => {
-    await expressionWorker.validate(config);
-    const { node, instance } = await scenes.validateScheduleTarget(config);
+    const target = options.guard ? await scenes.scheduleDisplay(config.address) : await validate(config, scenes);
+    const { node, instance } = target;
     const schedules = node.schedules ?? [];
     const previous = schedules.find((item) => item.instance === instance);
     const versions = previous?.versions ?? [];
     const candidate = versions.find(({ id }) => id === previous?.candidate_version_id);
+    const replay = reconcile(versions, candidate, config, options);
+    if (replay) return { address: config.address, versionId: replay.id };
+    if (options.guard) await validate(config, scenes, target);
     const equal = candidate !== undefined && isDeepStrictEqual(candidate.config, config);
-    const version = equal
-      ? candidate
-      : { id: randomUUID(), config, actor: 'local-control', created_at: new Date().toISOString() };
+    const version = equal ? candidate : newVersion(config, options);
     if (!equal) {
-      const protectedIds = new Set([version.id, previous?.active_version_id ?? version.id]);
-      const schedule = {
-        ...previous,
-        instance,
-        candidate_version_id: version.id,
-        versions: retainVersions([...versions, version], protectedIds),
-      };
-      await nodes.save({ ...node, schedules: [...schedules.filter((item) => item.instance !== instance), schedule] });
+      const schedule = appendCandidate(instance, version, previous);
+      await nodes
+        .save({ ...node, schedules: [...schedules.filter((item) => item.instance !== instance), schedule] })
+        .catch(() => {
+          throw new NodeWriteError('outcome_unknown');
+        });
     }
     const reference = { versionId: version.id, address: config.address };
-    console.log(
-      JSON.stringify({
-        event: 'schedule.apply',
-        ...reference,
-        nodeId: node.node_id,
-        outcome: equal ? 'no-op' : 'saved',
-      })
-    );
+    logLocalSave(options, node.node_id, reference, equal);
     return reference;
   });
+}
+
+function logLocalSave(
+  { guard }: Options,
+  nodeId: string,
+  reference: { versionId: string; address: string },
+  equal: boolean
+) {
+  if (guard) return;
+  console.log(JSON.stringify({ event: 'schedule.apply', ...reference, nodeId, outcome: equal ? 'no-op' : 'saved' }));
+}
+
+function appendCandidate(instance: string, version: ScheduleVersion, previous?: ScheduleRecord): ScheduleRecord {
+  const protectedIds = new Set([version.id, previous?.active_version_id ?? version.id]);
+  return {
+    ...previous,
+    instance,
+    candidate_version_id: version.id,
+    versions: retainVersions([...(previous?.versions ?? []), version], protectedIds),
+  };
+}
+
+function newVersion(config: ScheduleConfig, { actor, guard }: Options): ScheduleVersion {
+  return {
+    id: randomUUID(),
+    config,
+    actor,
+    created_at: new Date().toISOString(),
+    ...(guard && {
+      save_request_id: guard.requestId,
+      save_expected_candidate_version_id: guard.expectedCandidateVersionId,
+    }),
+  };
 }

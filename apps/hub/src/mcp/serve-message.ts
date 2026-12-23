@@ -12,8 +12,15 @@ import type { Log, SessionRegistry } from '../sessions/session-registry.js';
 import type { SceneRepository } from '../scenes/scene-repository.js';
 import { callNodeTool, nodeTools, type InventoryAudit } from './node-tools.js';
 import { callSceneTool, isSceneTool, sceneTools } from './scene-tools.js';
+import { callScheduleTool, isScheduleTool, scheduleTools } from './schedule-tools.js';
+import type { ScheduleActivation } from '../scheduling/schedule-activation.js';
 
-export type NodeServices = { nodes: NodeRepository; registry: SessionRegistry; scenes?: SceneRepository | undefined };
+export type NodeServices = {
+  nodes: NodeRepository;
+  registry: SessionRegistry;
+  scenes?: SceneRepository | undefined;
+  schedules?: ScheduleActivation | undefined;
+};
 type Context = NodeServices & { actor: { id: string; log: Log } };
 type ToolContext = Context & { inventory: InventoryAudit };
 
@@ -72,15 +79,17 @@ async function dispatch(response: ServerResponse, body: Buffer, headers: Headers
   }
   const server = new Server({ name: 'teletron', version: '0.1.0' }, { capabilities: { tools: {} } });
   const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
-  const { scenes } = context;
+  const { scenes, schedules } = context;
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: scenes ? [...nodeTools, ...sceneTools] : nodeTools,
+    tools: [...nodeTools, ...(scenes ? sceneTools : []), ...(schedules ? scheduleTools : [])],
   }));
-  server.setRequestHandler(CallToolRequestSchema, ({ params }) =>
-    scenes && isSceneTool(params.name)
-      ? callSceneTool(params.name, params.arguments, { ...context, scenes })
-      : callNodeTool(params, context)
-  );
+  server.setRequestHandler(CallToolRequestSchema, ({ params: parameters }) => {
+    const { name, arguments: input } = parameters;
+    if (scenes && schedules && isScheduleTool(name))
+      return callScheduleTool(name, input, { ...context, scenes, schedules });
+    if (scenes && isSceneTool(name)) return callSceneTool(name, input, { ...context, scenes });
+    return callNodeTool(parameters, context);
+  });
   try {
     await server.connect(transport);
     const request = new Request('http://localhost/mcp', { method: 'POST', headers });

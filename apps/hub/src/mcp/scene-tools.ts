@@ -109,9 +109,10 @@ async function executeSceneTool(name: SceneTool, input: ToolInput, context: Cont
   return name === 'v1_scene_preview' ? scenes.preview(input) : scenes.stageScene(input, actor.id);
 }
 
-function displayStatus(address: string, { nodes, registry, scenes }: Context) {
+function displayStatus(address: string, { nodes, registry, scenes, actor }: Context) {
   return nodes.run(async () => {
     const { node, current: assignment, schedule } = await scenes.scheduleDisplay(address);
+    const candidate = schedule?.versions.find(({ id }) => id === schedule.candidate_version_id);
     const token = node.tokens.find(({ revoked_at }) => revoked_at === null)!;
     return {
       address,
@@ -120,6 +121,7 @@ function displayStatus(address: string, { nodes, registry, scenes }: Context) {
         ? { sceneId: assignment.scene_id, versionId: assignment.scene_version_id, revision: assignment.revision }
         : null,
       candidateVersionId: schedule?.candidate_version_id,
+      candidateSaveRequestId: candidate?.actor === actor.id ? candidate.save_request_id : undefined,
       activeVersionId: schedule?.active_version_id,
     };
   });
