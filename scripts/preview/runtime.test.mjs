@@ -15,10 +15,12 @@ const renderer = 'http://127.0.0.1:8081';
 const run = promisify(execFile);
 
 function launch(t, args, env) {
-  const child = spawn(process.execPath, args, { env, stdio: 'ignore' });
+  const child = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'ignore'] });
+  const output = [];
+  child.stdout.setEncoding('utf8').on('data', (chunk) => output.push(chunk));
   const exited = once(child, 'close');
   t.after(() => child.kill('SIGKILL'));
-  return { child, exited };
+  return { child, exited, output };
 }
 
 async function fixture(t) {
@@ -97,8 +99,9 @@ for (const port of [8080, 8081]) {
   test(`preview removes fixture state when port ${port} is occupied`, { timeout: 10000 }, async (t) => {
     const { directory, env } = await fixture(t);
     t.after(await listen(port));
-    const { exited } = launch(t, ['scripts/preview/start.mjs'], env);
+    const { exited, output } = launch(t, ['scripts/preview/start.mjs'], env);
     assert.deepEqual(await exited, [1, null]);
+    assert.equal(output.join('').includes('"event":"scene.apply"'), port === 8081);
     assert.deepEqual(await readdir(directory), []);
   });
 }

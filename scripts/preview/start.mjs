@@ -8,10 +8,10 @@ import { startNode } from '../../apps/node/dist/hub-connection.js';
 import { sceneSchema } from '../../packages/protocol/dist/index.js';
 
 const port = 8080;
-const actor = 'preview-fixture';
 
 async function seedDisplay(hub, directory) {
   const instance = 'hdmi';
+  const actor = randomUUID();
   const paired = await executeCommand(
     {
       type: 'node.create',
