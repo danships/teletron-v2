@@ -32,7 +32,9 @@ Add optional UUID `restored_from_version_id` to `scheduleVersionSchema` in `sche
 
 ## Edge Cases & Error Handling
 
-On a lost response, inspect the candidate and provenance before retrying. Old candidate IDs conflict. A rollback append may prune an unreferenced completion version outside the newest 20 and older than 30 days. Recovery stays forward-only after the first done save, even if those versions later expire.
+After a lost rollback response, inspect the current candidate. Its actor and `restoredFromVersionId` describe the candidate. They cannot identify the request that created it. Retain the original `expectedCandidateVersionId` on any retry. A stale expectation conflicts. If the original outcome cannot be established, stop the original workflow. Enabling the candidate discovered during recovery requires a fresh explicit decision.
+
+A rollback append may prune an unreferenced completion version outside the newest 20 and older than 30 days. Recovery stays forward-only after the first done save, even if those versions later expire.
 
 ## Security Considerations
 

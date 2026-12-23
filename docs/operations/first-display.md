@@ -123,6 +123,9 @@ forward-only. Older hub builds cannot read the persisted duration variant.
 Disabling the schedule restores the static wall but keeps the saved schedule,
 so it cannot make a binary downgrade safe. Recover with a compatible hub build
 and use the disable command if the wall needs to go back to a static scene.
+Keep that forward-only recovery policy even if normal retention later expires
+every completion version. For MCP recovery after a schedule rollback, use a
+build that also preserves the saved rollback provenance.
 
 ## Caddy and Raspberry Pi
 

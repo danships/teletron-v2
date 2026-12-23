@@ -6,10 +6,12 @@ import type { SceneRepository } from '../scenes/scene-repository.js';
 import { parseScheduleConfigJson, type ScheduleConfig } from './schedule-config.js';
 import { expressionWorker, previewExpressionWorker } from './expression-worker.js';
 import { createScheduleCalendar } from './schedule-calendar.js';
+import { resolveScheduleVersion } from './schedule-history.js';
 import type { ScheduleRecord, ScheduleVersion } from './schedule-record.js';
 
 type SaveGuard = { requestId: string; expectedCandidateVersionId: string | null };
 type Options = { actor: string; guard?: SaveGuard };
+type Rollback = { address: string; versionId: string; expectedCandidateVersionId: string };
 type Target = Awaited<ReturnType<SceneRepository['scheduleDisplay']>>;
 const localControl: Options = { actor: 'local-control' };
 
@@ -65,9 +67,7 @@ export async function applySchedule(
   const config = typeof input === 'string' ? parseScheduleConfigJson(Buffer.from(input)) : input;
   return nodes.run(async () => {
     const target = options.guard ? await scenes.scheduleDisplay(config.address) : await validate(config, scenes);
-    const { node, instance } = target;
-    const schedules = node.schedules ?? [];
-    const previous = schedules.find((item) => item.instance === instance);
+    const { node, schedule: previous } = target;
     const versions = previous?.versions ?? [];
     const candidate = versions.find(({ id }) => id === previous?.candidate_version_id);
     const replay = reconcile(versions, candidate, config, options);
@@ -75,17 +75,41 @@ export async function applySchedule(
     if (options.guard) await validate(config, scenes, target);
     const equal = candidate !== undefined && isDeepStrictEqual(candidate.config, config);
     const version = equal ? candidate : newVersion(config, options);
-    if (!equal) {
-      const schedule = appendCandidate(instance, version, previous);
-      await nodes
-        .save({ ...node, schedules: [...schedules.filter((item) => item.instance !== instance), schedule] })
-        .catch(() => {
-          throw new NodeWriteError('outcome_unknown');
-        });
-    }
+    if (!equal) await saveCandidate(nodes, target, version);
     const reference = { versionId: version.id, address: config.address };
     logLocalSave(options, node.node_id, reference, equal);
     return reference;
+  });
+}
+
+export function rollbackSchedule(
+  { address, versionId, expectedCandidateVersionId }: Rollback,
+  nodes: NodeRepository,
+  scenes: SceneRepository,
+  actor: string
+) {
+  return nodes.run(async () => {
+    const target = await scenes.scheduleDisplay(address);
+    const { schedule } = target;
+    if (!schedule) throw new NodeWriteError('unavailable');
+    if (schedule.candidate_version_id !== expectedCandidateVersionId) throw new NodeWriteError('conflict');
+    const source = resolveScheduleVersion(schedule, versionId);
+    await validate(source.config, scenes, target);
+    const version = { ...newVersion(source.config, { actor }), restored_from_version_id: source.id };
+    await saveCandidate(nodes, target, version);
+    return { address, versionId: version.id };
+  });
+}
+
+async function saveCandidate(
+  nodes: NodeRepository,
+  { node, instance, schedule: previous }: Target,
+  version: ScheduleVersion
+) {
+  const schedule = appendCandidate(instance, version, previous);
+  const others = (node.schedules ?? []).filter((item) => item.instance !== instance);
+  await nodes.save({ ...node, schedules: [...others, schedule] }).catch(() => {
+    throw new NodeWriteError('outcome_unknown');
   });
 }
 

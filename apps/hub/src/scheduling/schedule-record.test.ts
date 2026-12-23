@@ -37,6 +37,7 @@ it.each([
 it.each([
   ['unknown record field', { ...history, extra: true }],
   ['unknown version field', { ...history, versions: [active, { ...candidate, extra: true }] }],
+  ['non-UUID provenance', { ...pending, versions: [{ ...candidate, restored_from_version_id: 'invalid' }] }],
   ['duplicate version ID', { ...history, versions: [active, candidate, candidate] }],
   ['dangling candidate pointer', { ...history, candidate_version_id: randomUUID() }],
   ['dangling active pointer', { ...history, active_version_id: randomUUID() }],

@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { capabilityAddressSchema, type Scene } from '@teletron/protocol';
 import type { Repository } from 'supersave';
 import { z } from 'zod';
+import { versionPage } from '../db/version-page.js';
 import { retainVersions } from '../db/version-retention.js';
 import type { NodeRecord } from '../nodes/node-record.js';
 import type { NodeRepository } from '../nodes/node-repository.js';
@@ -45,15 +46,9 @@ export function versionMetadata(version: SceneVersion) {
 export function historyPage(rows: SceneRecord[], { sceneId, limit, beforeVersionId }: SceneHistory) {
   const scene = rows.find(({ id }) => id === sceneId);
   if (!scene) throw new SceneUnavailable('Scene unavailable');
-  const { versions } = scene;
-  const end = beforeVersionId ? versions.findIndex(({ id }) => id === beforeVersionId) : versions.length;
-  if (end < 0) throw new SceneUnavailable('Scene history cursor unavailable');
-  const start = Math.max(0, end - limit);
-  const page = versions.slice(start, end).toReversed();
-  return {
-    items: page.map((version) => versionMetadata(version)),
-    nextBeforeVersionId: start > 0 ? versions[start]?.id : undefined,
-  };
+  const page = versionPage(scene.versions, limit, beforeVersionId);
+  if (!page) throw new SceneUnavailable('Scene history cursor unavailable');
+  return { ...page, items: page.items.map((version) => versionMetadata(version)) };
 }
 
 export type VersionMetadata = Omit<SceneVersion, 'id' | 'version' | 'spec'>;
