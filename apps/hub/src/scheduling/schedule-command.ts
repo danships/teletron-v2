@@ -4,7 +4,7 @@ import { retainVersions } from '../db/version-retention.js';
 import { NodeWriteError, type NodeRepository } from '../nodes/node-repository.js';
 import type { SceneRepository } from '../scenes/scene-repository.js';
 import { parseScheduleConfigJson, type ScheduleConfig } from './schedule-config.js';
-import { expressionWorker } from './expression-worker.js';
+import { expressionWorker, previewExpressionWorker } from './expression-worker.js';
 import { createScheduleCalendar } from './schedule-calendar.js';
 import type { ScheduleRecord, ScheduleVersion } from './schedule-record.js';
 
@@ -21,22 +21,19 @@ async function validate(config: ScheduleConfig, scenes: SceneRepository, target?
 }
 
 export function previewSchedule(config: ScheduleConfig, at: string, nodes: NodeRepository, scenes: SceneRepository) {
-  const readPreview = async () => {
-    await scenes.validateScheduleTarget(config, await scenes.scheduleDisplay(config.address));
+  return previewExpressionWorker.validate(config).then(async () => {
+    await nodes.run(async () => scenes.validateScheduleTarget(config, await scenes.scheduleDisplay(config.address)));
     const { address, timeZone, fallback, playlists } = config;
     const window = createScheduleCalendar(config).match(Date.parse(at)) ?? null;
     const playlist = window?.playlist ?? null;
     const selected = playlists.find(({ name }) => name === playlist);
-    const entries =
-      selected?.entries.map(({ scene, duration, condition }) => ({
-        scene,
-        duration:
-          duration.kind === 'fixed' ? duration : { kind: duration.kind, minMs: duration.minMs, maxMs: duration.maxMs },
-        hasCondition: condition !== undefined,
-      })) ?? [];
+    const entries = (selected?.entries ?? []).map(({ scene, duration: timing, condition }) => ({
+      scene,
+      duration: timing.kind === 'fixed' ? timing : { kind: timing.kind, minMs: timing.minMs, maxMs: timing.maxMs },
+      hasCondition: condition !== undefined,
+    }));
     return { address, timeZone, at, window, playlist, entries, fallback, activationRequired: true };
-  };
-  return expressionWorker.validate(config).then(() => nodes.run(readPreview));
+  });
 }
 
 function reconcile(

@@ -65,3 +65,4 @@ class ExpressionWorker {
 }
 
 export const expressionWorker = new ExpressionWorker();
+export const previewExpressionWorker = new ExpressionWorker();
