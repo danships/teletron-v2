@@ -4,7 +4,6 @@ import { scene } from '../src/scenes/scene.fixture.js';
 import { expressionWorker } from '../src/scheduling/expression-worker.js';
 import { scheduleConfigSchema } from '../src/scheduling/schedule-config.js';
 import * as fixture from './mcp-schedule-fixture.js';
-
 const { call, log, loseNextResponse, restart, saveVersion, seed, status } = fixture;
 const history = 'v1_schedule_history';
 const get = 'v1_schedule_get';
@@ -95,22 +94,25 @@ it('AT-MCP05 guards equal-config restores, target scoping, current pins and CEL 
   const validate = vi.spyOn(expressionWorker, 'validate');
   await database.nodes.rememberDisplayLimits(before, ['hdmi'], 1);
   await call(rollback, request, 'invalid_spec');
-  await database.nodes.save(before);
   const broken = structuredClone(before.schedules![0]!);
+  broken.versions[0]!.config.playlists[0]!.entries[0]!.condition = 'invalid_cel(';
+  await database.nodes.save({ ...before, schedules: [broken] });
+  await call(rollback, request, 'invalid_spec');
+  await expect(status(address)).resolves.toHaveProperty('candidateVersionId', versionId);
+  delete broken.versions[0]!.config.playlists[0]!.entries[0]!.condition;
   broken.versions[0]!.config.fallback.versionId = randomUUID();
   await database.nodes.save({ ...before, schedules: [broken] });
   await call(rollback, request, 'unavailable');
   await expect(node()).resolves.toMatchObject({ schedules: [broken] });
   await database.nodes.save(before);
   const write = vi.spyOn(database.nodes, 'save');
-  const outcomes = await Promise.all(
-    [first, second].map((client) => client.callTool({ name: rollback, arguments: request }))
-  );
+  const tool = { name: rollback, arguments: request };
+  const outcomes = await Promise.all([first, second].map((client) => client.callTool(tool)));
   expect(outcomes.filter(({ isError }) => isError).map(({ structuredContent }) => structuredContent)).toEqual([
     expect.objectContaining({ code: 'conflict' }),
   ]);
   expect(write).toHaveBeenCalledTimes(1);
-  expect(validate).toHaveBeenCalledTimes(3);
+  expect(validate).toHaveBeenCalledTimes(4);
   const updated = await node();
   const saved = updated.schedules![0]!;
   expect(saved.versions).toHaveLength(2);
@@ -127,7 +129,6 @@ it('AT-MCP05 expires completion history and restore sources while keeping copied
   const obsolete = await stage('small');
   const pinned = await stage('large');
   vi.useRealTimers();
-  const stored = await node();
   const versions = Array.from({ length: 22 }, () => ({
     id: randomUUID(),
     actor: 'local-control',
@@ -139,12 +140,11 @@ it('AT-MCP05 expires completion history and restore sources while keeping copied
   const recent = versions[1]!;
   const done = versions[2]!;
   const source = versions[3]!;
-  const entry = done.config.playlists[0]!.entries[0]!;
-  entry.duration = { kind: 'done', moduleId: 'clock', minMs: 1000, maxMs: 3000 };
+  done.config.playlists[0]!.entries[0]!.duration = { kind: 'done', moduleId: 'clock', minMs: 1000, maxMs: 3000 };
   source.config.fallback = pinned;
   const expectedCandidateVersionId = versions.at(-1)!.id;
   await database.nodes.save({
-    ...stored,
+    ...(await node()),
     schedules: [
       { instance: 'hdmi', active_version_id: active.id, candidate_version_id: expectedCandidateVersionId, versions },
     ],

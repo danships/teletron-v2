@@ -26,12 +26,14 @@ export const scheduleApplySchema = z.strictObject({
   requestId: z.uuid(),
 });
 export const scheduleEnableSchema = z.strictObject({ address: capabilityAddressSchema, versionId: z.uuid() });
-const scheduleHistorySchema = z.strictObject({
+export const scheduleHistorySchema = z.strictObject({
   address: capabilityAddressSchema,
   limit: z.int().min(1).max(50).default(20),
   beforeVersionId: z.uuid().optional(),
 });
-const scheduleRollbackSchema = scheduleEnableSchema.extend({ expectedCandidateVersionId: z.uuid() });
+export type ScheduleHistoryInput = z.infer<typeof scheduleHistorySchema>;
+export const scheduleRollbackSchema = scheduleEnableSchema.extend({ expectedCandidateVersionId: z.uuid() });
+export type ScheduleRollbackInput = z.infer<typeof scheduleRollbackSchema>;
 export const scheduleDisableSchema = scheduleSceneReferenceSchema.extend({
   address: capabilityAddressSchema,
   expectedActiveVersionId: z.uuid().nullable(),
