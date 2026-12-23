@@ -6,9 +6,10 @@ image="${1:-teletron-preview:smoke}"
 name="teletron-preview-smoke-$$"
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
 
+docker run --rm "$image" node --test scripts/preview/runtime.test.mjs
+
 check_fresh_container() {
-  docker run -d --name "$name" -p 127.0.0.1::8081 \
-    -e DATABASE_URL=/tmp/teletron-preview.sqlite3 "$image" >/dev/null
+  docker run -d --name "$name" -p 127.0.0.1::8081 "$image" >/dev/null
   for ((attempt = 0; attempt < 60; attempt++)); do
     status=$(docker inspect --format '{{.State.Status}}/{{.State.Health.Status}}' "$name")
     [[ $status == running/healthy ]] && break
@@ -22,13 +23,6 @@ check_fresh_container() {
   fi
   test -n "$(docker port "$name" 8081)"
   test "$(docker inspect --format '{{json .Mounts}}' "$name")" = '[]'
-  docker exec "$name" node --disable-warning=ExperimentalWarning --input-type=module -e '
-    import { DatabaseSync } from "node:sqlite";
-    const db = new DatabaseSync(process.env.DATABASE_URL, { readOnly: true });
-    for (const table of ["nodes", "scenes"]) {
-      if (db.prepare("SELECT count(*) AS total FROM " + table).get().total !== 1) process.exit(1);
-    }
-  '
   node scripts/preview/check.mjs "http://$(docker port "$name" 8081)"
   docker rm -f "$name" >/dev/null
 }

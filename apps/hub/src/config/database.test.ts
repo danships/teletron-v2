@@ -6,9 +6,9 @@ describe('database configuration', () => {
     expect(parseDatabaseUrl('MYSQL://localhost/teletron')).toBe('mysql://localhost/teletron');
   });
 
-  it('uses the host-provided SQLite file only in preview mode', () => {
-    const file = '/tmp/teletron-preview.sqlite3';
-    expect(parseDatabaseUrl(file, true)).toBe('sqlite:///tmp/teletron-preview.sqlite3');
+  it('accepts a fixture SQLite file only in preview mode', () => {
+    const file = '/tmp/preview-fixture/preview.sqlite3';
+    expect(parseDatabaseUrl(file, true)).toBe('sqlite:///tmp/preview-fixture/preview.sqlite3');
     expect(() => parseDatabaseUrl(file)).toThrow('Invalid DATABASE_URL');
   });
 

@@ -1,6 +1,6 @@
 # ADR-059: Reuse the display node for PR previews
 
-- Status: Proposed
+- Status: Proposed, amended by [ADR-078](0078-reuse-live-hub-for-preview-seeding.md) for preview seeding
 - Date: 2026-12-08
 - Deciders: Dan
 
