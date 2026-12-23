@@ -100,8 +100,7 @@ it('AT-MCP05 guards equal-config restores, target scoping, current pins and CEL 
   broken.versions[0]!.config.fallback.versionId = randomUUID();
   await database.nodes.save({ ...before, schedules: [broken] });
   await call(rollback, request, 'unavailable');
-  const rejected = await node();
-  expect(rejected.schedules).toEqual([broken]);
+  await expect(node()).resolves.toMatchObject({ schedules: [broken] });
   await database.nodes.save(before);
   const write = vi.spyOn(database.nodes, 'save');
   const outcomes = await Promise.all(
@@ -154,11 +153,8 @@ it('AT-MCP05 expires completion history and restore sources while keeping copied
   const firstCopy = await call(rollback, { address, versionId: source.id, expectedCandidateVersionId });
   await call(history, { address, beforeVersionId: done.id }, 'unavailable');
   await call(get, { address, versionId: done.id }, 'unavailable');
-  const secondCopy = await call(rollback, {
-    address,
-    versionId: source.id,
-    expectedCandidateVersionId: firstCopy?.['versionId'],
-  });
+  const pending = firstCopy?.['versionId'];
+  const secondCopy = await call(rollback, { address, versionId: source.id, expectedCandidateVersionId: pending });
   expect(await call(get, { address, versionId: secondCopy?.['versionId'] })).toMatchObject({
     config: source.config,
     restoredFromVersionId: source.id,

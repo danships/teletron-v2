@@ -64,6 +64,9 @@ it('initializes at 2025-11-25 and provides stateless JSON discovery and ping', a
       'v1_schedule_apply',
       'v1_schedule_enable',
       'v1_schedule_disable',
+      'v1_schedule_history',
+      'v1_schedule_get',
+      'v1_schedule_rollback',
     ]);
     expect(statuses).toEqual([200, 202, 200, 200]);
   } finally {
