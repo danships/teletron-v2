@@ -147,8 +147,13 @@ test(
           const directory = await create(...args);
           assert.equal(process.listenerCount('SIGTERM'), 1);
           const delivered = once(process, 'SIGTERM');
-          process.kill(process.pid, 'SIGTERM');
-          await delivered;
+          const timeout = setTimeout(() => assert.fail('SIGTERM was not delivered'), 2000);
+          try {
+            process.kill(process.pid, 'SIGTERM');
+            await delivered;
+          } finally {
+            clearTimeout(timeout);
+          }
           return directory;
         };
         syncBuiltinESMExports();
