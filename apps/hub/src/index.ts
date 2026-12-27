@@ -1,5 +1,4 @@
 import { parseHubPort } from './config/hub.js';
-import { parseControlSocket } from './config/control.js';
 import { WeatherConfigurationError } from './config/weather.js';
 import { YoutubeConfigurationError } from './config/youtube.js';
 import { parseMcpHost } from './config/mcp.js';
@@ -12,7 +11,6 @@ async function main() {
     environment,
     port: parseHubPort(environment['HUB_PORT']),
     mcpHost: parseMcpHost(environment),
-    controlSocket: await parseControlSocket(environment['HUB_CONTROL_SOCKET']),
   });
   const shutdown = () => {
     void hub.close().catch(() => {

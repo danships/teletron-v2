@@ -50,6 +50,8 @@ Proposed PR split. This is a starting point for the slice 1 spec, not an approve
 - Agent-facing MCP/API replaces and removes the temporary local pairing and
   scene CLI/IPC control stack from slice 1.
 - From here, agents help to build the rest through MCP.
+- S3-PR10 is removing temporary ingress after the [test-hub wall cutover
+  rehearsal](https://github.com/danships/teletron-v2/pull/41).
 
 ## 4. Events and overlays
 

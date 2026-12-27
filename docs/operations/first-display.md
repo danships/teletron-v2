@@ -14,14 +14,14 @@ Create a dedicated MySQL database and user. Give the user permission to read and
 write its data and create or update its tables. The hub initializes the node and
 scene tables through SuperSave on startup.
 
-Create an owner-only directory for the control socket and protect the root
-`.env` file with mode `0600`. Set these variables on the hub:
+Protect the root `.env` file with mode `0600`. Set these variables on the hub:
 
 | Variable                                | Value                                                                |
 | --------------------------------------- | -------------------------------------------------------------------- |
 | `DATABASE_URL`                          | `mysql://<user>:<url-encoded-password>@<mysql-host>:3306/<database>` |
 | `HUB_PORT`                              | `8080`                                                               |
-| `HUB_CONTROL_SOCKET`                    | Absolute socket path inside the owner-only directory                 |
+| `HUB_MCP_ENABLED`                       | `true` when serving MCP through Caddy, defaults to `false`           |
+| `HUB_MCP_HOST`                          | Exact HTTPS request Host, for example `hub.example.com`              |
 | `WEATHER_LATITUDE`, `WEATHER_LONGITUDE` | Wall location in decimal degrees                                     |
 | `YOUTUBE_API_KEY`                       | API key from a project with YouTube Data API v3 enabled              |
 | `YOUTUBE_CHANNEL_ID`                    | ID of the channel with a public subscriber count                     |
@@ -42,29 +42,31 @@ directly:
 pnpm --filter @teletron/hub start
 ```
 
-On the hub, run these commands as the hub user. Copy the printed node ID, name
-and one-time token to the Pi's owner-only `.env` file. Replace `<node-id>` with
-the printed ID.
+## Pair and author through MCP
 
-```sh
-pnpm --filter @teletron/hub node-cli create wall-pi '[{"type":"display:web","instance":"hdmi","scope":"local"}]'
-pnpm --filter @teletron/hub scene-cli wall '<node-id>' hdmi ../../examples/scenes/first-display.json
-```
+Use the [local agent maintenance command](agent-credentials.md) during a hub
+maintenance window to issue a bearer. Configure the client for
+`https://hub.example.com/mcp` and supply the bearer from its secret store on every
+request. See the [transport runbook](mcp-transport.md) for client and TLS setup.
 
-The scene path is relative to the hub package because pnpm runs the script
-there. The CLI uses the live local control socket.
+| Operation              | Tool and inputs                                                                                                |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Pair the Pi            | `v1_node_create` with `{"name":"wall-pi","grants":[{"type":"display:web","instance":"hdmi","scope":"local"}]}` |
+| Issue a replacement    | `v1_node_issue_token` with `nodeId` and `grants`. Inspect existing grants and token IDs with `v1_nodes_list`.  |
+| Revoke a node token    | `v1_node_revoke` with `nodeId` and `tokenId`                                                                   |
+| Assign a static scene  | `v1_scene_apply` with `name`, `nodeId`, `instance`, `scene` and `expectedRevision`                             |
+| Save a scene for later | `v1_scene_stage` with `name`, `nodeId`, `instance` and `scene`                                                 |
+| Save a candidate       | `v1_schedule_apply` with `json`, `expectedCandidateVersionId`, and `requestId`                                 |
+| Activate a candidate   | `v1_schedule_enable` with `address` and candidate `versionId`                                                  |
+| Return to static       | `v1_schedule_disable` with `address`, `expectedActiveVersionId`, `sceneId`, and `versionId`                    |
 
-To save a scene version for schedule authoring while keeping the display's
-current assignment, add `--stage`. The command returns `sceneId` and
-`versionId` for the staged version.
-
-```sh
-pnpm --filter @teletron/hub scene-cli --stage wall-candidate '<node-id>' hdmi ../../examples/scenes/first-display.json
-```
-
-Save a pending schedule as the hub user after staging its fallback and playlist
-scenes. Save the example below as `schedule.json` and replace both pairs of
-`sceneId` and `versionId` with the values printed by the staging command.
+Save the one-time pairing token directly to the Pi's owner-only `.env` with its
+node ID and name. Pass the parsed object from
+`examples/scenes/first-display.json` as `scene`, with instance `hdmi`. Read
+`v1_display_status` for `wall-pi/hdmi` and use the observed revision (zero before
+the first assignment). Save the returned static `sceneId` and `versionId` for
+recovery. Stage the fallback and playlist scenes and use their returned references
+in the schedule below.
 This example schedules the `daytime` playlist on weekdays from 08:00 to 18:00
 in Amsterdam and uses the fallback outside that window.
 
@@ -102,30 +104,11 @@ in Amsterdam and uses the fallback outside that window.
 }
 ```
 
-```sh
-pnpm --filter @teletron/hub schedule-cli /absolute/path/to/schedule.json
-```
-
-The command prints the address and saved version ID. The display continues
-showing its assigned scene.
-
-Enable the saved schedule for the paired display to start the current window or
-show its fallback. To return to static operation, disable it using the scene ID
-and version ID printed when you saved the intended static scene.
-
-```sh
-pnpm --filter @teletron/hub schedule-cli enable wall-pi/hdmi
-pnpm --filter @teletron/hub schedule-cli disable wall-pi/hdmi '<static-scene-id>' '<static-version-id>'
-```
-
-Saving the first schedule that uses a `done` duration makes the hub deployment
-forward-only. Older hub builds cannot read the persisted duration variant.
-Disabling the schedule restores the static wall but keeps the saved schedule,
-so it cannot make a binary downgrade safe. Recover with a compatible hub build
-and use the disable command if the wall needs to go back to a static scene.
-Keep that forward-only recovery policy even if normal retention later expires
-every completion version. For MCP recovery after a schedule rollback, use a
-build that also preserves the saved rollback provenance.
+Send the serialized schedule as the `json` string. Read
+`v1_display_status` for the current candidate ID, or use `null` when absent.
+Generate a UUID for `requestId` and retain the original arguments for retry.
+Saving preserves the current assignment. Enable the returned candidate version
+for `wall-pi/hdmi` when ready to switch the wall.
 
 ## Caddy and Raspberry Pi
 
@@ -134,12 +117,19 @@ Caddy on the same host as the hub, the site can use this route:
 
 ```caddyfile
 hub.example.com {
-    reverse_proxy /ws 127.0.0.1:8080
+    @hub path /ws /mcp
+    handle @hub {
+        reverse_proxy 127.0.0.1:8080
+    }
+    handle {
+        respond 404
+    }
 }
 ```
 
-Allow public HTTPS through Caddy and keep the hub's port private. The control
-socket is local to the hub user.
+Allow public HTTPS through Caddy and keep the hub port private. The public
+upstream allowlist is the exact `/ws` and `/mcp` paths. Keep local maintenance
+and test or preview services outside that upstream.
 
 Set the Pi variables in its repository-root `.env`:
 
@@ -214,8 +204,8 @@ Physical Pi/Caddy observations are pending. CI and the public preview provide
 automated evidence. The preview serves a static fixture over its public
 listener and leaves the loopback completion callback disabled.
 
-- If the hub fails to start, check MySQL access and the control socket directory's
-  owner and permissions. An assigned wall scene requires both provider settings.
+- If the hub fails to start, check MySQL access, the service lock and the MCP
+  host configuration. An assigned wall scene requires its provider settings.
 - If the node stays offline, check the Caddy certificate and `/ws` route, then
   check the node ID, name, token and `hdmi` grant.
 - If subscribers are unavailable, check that the configured channel exposes its
@@ -223,3 +213,31 @@ listener and leaves the loopback completion callback disabled.
   normal refresh interval and keeps the last successful value.
 - If the wall is empty while offline, check that the node previously connected
   and that it can read and write the same persistent state directory.
+
+## Deploy the cutover build and recover from an MCP outage
+
+Record the release SHA, make an operator-only database backup, and record
+the current revision, candidate, active pointer and saved static pin. Build in
+a fresh release checkout so old compiled files cannot ship. After stopping the
+old hub and confirming it exited, remove the retired socket setting and only
+its obsolete socket file in the owned runtime directory if it is still there.
+Keep the permanent hub lock. Start the new release through the existing
+`scripts/vps/hub` launcher. Verify authenticated MCP and WSS reconnect with the
+existing node credentials and wall cache before completing the cutover.
+
+1. Contain MCP by blocking the exact `/mcp` route at Caddy or setting
+   `HUB_MCP_ENABLED=false` and restarting the hub. Keep `/ws` active and verify
+   the wall reconnects.
+2. If the handler needs repair, deploy a verified forward build that reads and
+   preserves completion variants and scene and schedule provenance. Record its
+   SHA and compatibility evidence. The policy stays forward-only after the first
+   saved `done` version, even if those versions later expire.
+3. Restore the exact Caddy route and hub flag as needed. Verify authenticated
+   `v1_display_status` through Caddy. If MCP remains unavailable, keep containment
+   and continue the forward repair.
+4. If static recovery is needed, pass the observed active version and the saved
+   static pin to `v1_schedule_disable`. Verify the active pointer clears, the wall
+   shows the pin through reconnect, and schedule history remains available.
+
+Use the exclusive host command only for agent credentials. Database restore
+is incident recovery requiring owner approval because it can discard newer writes.
