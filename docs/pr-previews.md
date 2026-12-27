@@ -2,17 +2,18 @@
 
 Trusted same-repository PRs targeting `main` get a public browser renderer
 with a seeded clock at `https://teletron-pr-<PR>.preview.dbgdan.com`. It runs
-the hub, paired display node and browser renderer in one container. The host
-sets `DATABASE_URL=/tmp/teletron-preview.sqlite3`. On startup, the hub uses
-SuperSave's `better-sqlite3` driver to synchronize the node and scene tables.
-The image pairs a synthetic display and assigns the clock through the local
-control socket.
+the hub, paired display node and browser renderer in one process. The preview
+entry point gives SuperSave's `better-sqlite3` driver a SQLite file in a private
+temporary directory. It pairs a synthetic display and assigns the clock
+through the running hub's node and scene operations. The preview supplies its
+own configuration independently of the host's hub, database and provider settings.
 
 The renderer listens on `0.0.0.0:8081`. The hub listens on container loopback
-and the control socket is in an owner-only directory. The host publishes the
+with local IPC and MCP disabled. Both listeners reject `/mcp`. The host publishes the
 renderer through Traefik over `preview-net` without any published host ports.
 Replacement removes the old container and starts with a new SQLite database
-and display cache in the container filesystem. The update can briefly interrupt
+and display cache in the container filesystem. Shutdown and startup error
+handling close the services and remove both files. The update can briefly interrupt
 the preview. Closing the PR removes its route and the URL returns `404`, even
 if the PR has been retargeted to a different base branch.
 
@@ -84,10 +85,12 @@ docker build -f Dockerfile.preview -t teletron-preview:smoke .
 bash scripts/preview/smoke.sh
 ```
 
-The smoke check starts a single container, runs its
-`node scripts/preview/check.mjs` health check through Docker, checks the
-seeded SQLite tables, and checks the renderer over HTTP and SSE. It replaces
-the container and confirms the new display identity and fresh database.
+The smoke check verifies startup with conflicting hub settings, seeded SQLite
+tables, rejection of `/mcp` on both listeners, cleanup on SIGTERM and startup
+failure, and rejection of SQLite by the production entry point. It also
+replaces the preview container and compares the display addresses received
+over SSE at `/events` to verify a fresh identity. HTTP requests verify the
+renderer page and its assets.
 
 Before the live test, the repository owner must verify that an applicable
 GitHub Actions event policy explicitly permits `pull_request_target` for the

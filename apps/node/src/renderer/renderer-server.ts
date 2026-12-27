@@ -90,11 +90,13 @@ export async function startRendererServer(
   server.on('close', unsubscribe);
   await new Promise<void>((resolve, reject) => server.once('error', reject).listen(port, host, resolve));
   console.log(`Renderer listening on ${host}:${(server.address() as AddressInfo).port}`);
+  let closed: Promise<void> | undefined;
   return {
     address: () => server.address() as AddressInfo,
-    close: () => {
-      for (const client of clients.keys()) client.destroy();
-      server.close();
-    },
+    close: () =>
+      (closed ??= new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      })),
   };
 }

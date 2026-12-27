@@ -109,8 +109,9 @@ export async function startNode(environment: NodeJS.ProcessEnv, options: Options
   return () => {
     stopped = true;
     clearTimeout(retry);
-    current?.close();
-    renderer?.close();
+    return Promise.resolve()
+      .then(() => current?.close())
+      .finally(() => renderer?.close());
   };
 }
 
@@ -158,6 +159,7 @@ class HubSession {
 
   close() {
     this.socket.close();
+    return this.pending;
   }
 
   sceneDone(sceneRev: number, moduleId: string) {
