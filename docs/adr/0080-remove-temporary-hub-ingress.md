@@ -2,6 +2,9 @@
 
 Status: Proposed
 
+- Date: 2026-12-27
+- Deciders: Dan
+
 ## Context
 
 Spec 003 ends the overlap once the authenticated MCP replacement and wall
