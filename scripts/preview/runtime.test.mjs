@@ -70,7 +70,6 @@ async function fixture(t) {
       TMPDIR: directory,
       DATABASE_URL: 'mysql://127.0.0.1:1/fixture',
       HUB_PORT: 'invalid',
-      HUB_CONTROL_SOCKET: join(directory, 'ipc.sock'),
       HUB_MCP_ENABLED: 'true',
       HUB_MCP_HOST: '127.0.0.1:8080',
       WEATHER_LATITUDE: 'invalid',
@@ -98,8 +97,16 @@ async function listen(port) {
   return () => new Promise((resolve) => server.close(resolve));
 }
 
+test('fresh image omits retired entry points and keeps credential maintenance', async () => {
+  const entries = await readdir('apps/hub/dist');
+  for (const entry of ['node-cli.js', 'scene-cli.js', 'schedule-cli.js', 'control'])
+    assert.ok(!entries.includes(entry), entry);
+  assert.ok(entries.includes('agent-admin.js'));
+  assert.ok(!(await readdir('apps/hub/dist/config')).includes('control.js'));
+});
+
 test(
-  'fixture SQLite pairs a live clock with both control transports disabled and cleans up on SIGTERM',
+  'fixture SQLite pairs a live clock with MCP disabled and cleans up its runtime directory on SIGTERM',
   { timeout: 15000 },
   async (t) => {
     const { directory, env } = await fixture(t);

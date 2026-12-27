@@ -1,18 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { createConnection as connectSocket } from 'node:net';
-import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
+import { WebSocket } from 'ws';
 import { createConnection } from 'mysql2/promise';
 import { SuperSave } from 'supersave';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDatabase } from '../src/db/database.js';
 import { nodeEntity } from '../src/db/schema/node.js';
 import { sceneEntity } from '../src/db/schema/scene.js';
-import { startControlServer } from '../src/control/control-server.js';
-import { sendControlCommand } from '../src/control/control-client.js';
 import { createSessionServer } from '../src/sessions/websocket-server.js';
 import { callMcp, connectMcp } from './mcp-client.js';
 import { parseTestDatabaseUrl } from './test-database-url.js';
@@ -26,13 +22,9 @@ const grants = [{ type: 'display:web', instance: 'hdmi', scope: 'local' }] as co
 let database: Awaited<ReturnType<typeof createDatabase>>;
 let raw: SuperSave;
 let rows: Awaited<ReturnType<SuperSave['addEntity']>>;
-let directory: string;
-let socket: string;
-let control: Awaited<ReturnType<typeof startControlServer>>;
 let server: ReturnType<typeof createSessionServer>;
 let client: Awaited<ReturnType<typeof connectMcp>>;
 let actor: string;
-const run = promisify(execFile);
 const call = (name: string, arguments_: Record<string, unknown>, error?: string) =>
   callMcp(client, name, arguments_, error);
 async function pair(name: string) {
@@ -46,9 +38,6 @@ beforeAll(async () => {
   database = await createDatabase(url.href);
   raw = await SuperSave.create(url.href);
   rows = await raw.addEntity(nodeEntity);
-  directory = await mkdtemp(path.join(tmpdir(), 'teletron-control-'));
-  socket = path.join(directory, 'hub.sock');
-  control = await startControlServer(socket, database.nodes, async () => {});
   const { agent, token } = await database.agents.issue('control-acceptance');
   actor = agent.agent_id;
   const mcp = { host: '', authenticate: database.agents.authenticate.bind(database.agents) };
@@ -60,18 +49,57 @@ beforeAll(async () => {
   client = await connectMcp(binding.port, token);
 });
 afterAll(async () => {
-  await control?.close();
   await client?.close();
   await server?.close();
   await database?.close();
   await raw?.close();
-  if (directory) await rm(directory, { recursive: true, force: true });
   const connection = await createConnection(base);
   await connection.query(`DROP DATABASE \`${name}\``);
   await connection.end();
 });
 
 describe('control acceptance', () => {
+  it.each([true, false])('AT-MCP07: packaged startup and WebSocket upgrade with MCP enabled=%s', async (enabled) => {
+    const probe = createServer().listen(0, '127.0.0.1');
+    await once(probe, 'listening');
+    const binding = probe.address();
+    if (!binding || typeof binding === 'string') throw new Error('No hub port');
+    await new Promise<void>((resolve) => probe.close(() => resolve()));
+    const host = `127.0.0.1:${binding.port}`;
+    const child = spawn(process.execPath, ['apps/hub/dist/index.js'], {
+      env: {
+        DATABASE_URL: url.href,
+        HUB_PORT: String(binding.port),
+        HUB_MCP_HOST: host,
+        HUB_MCP_ENABLED: String(enabled),
+      },
+      stdio: 'ignore',
+    });
+    const exited = once(child, 'close');
+    try {
+      await expect
+        .poll(
+          async () => {
+            const response = await fetch(`http://${host}/mcp`, { signal: AbortSignal.timeout(500) });
+            return response.status;
+          },
+          { timeout: 3500 }
+        )
+        .toBe(enabled ? 401 : 404);
+      const legacy = await fetch(`http://${host}/control`, { method: 'POST' });
+      expect(legacy.status).toBe(404);
+      const ws = new WebSocket(`ws://${host}/ws`, { handshakeTimeout: 1000 });
+      try {
+        await once(ws, 'open');
+      } finally {
+        ws.terminate();
+      }
+    } finally {
+      child.kill();
+      await exited;
+    }
+  });
+
   it('AT-SCH03: stages through MCP and returns the same reference on retry', async () => {
     const created = await pair('stage-wall');
     const target = { nodeId: created.nodeId, instance: 'hdmi' };
@@ -86,6 +114,16 @@ describe('control acceptance', () => {
     expect(staged).toEqual({ sceneId: expect.any(String), versionId: expect.any(String) });
     expect(await call('v1_scene_stage', input)).toEqual(staged);
     await call('v1_scene_stage', { ...input, instance: 'other' }, 'unavailable');
+    for (const invalid of [
+      { ...input, extra: true },
+      { ...input, instance: 'bad/instance' },
+      { ...input, name: undefined },
+      { ...input, nodeId: undefined },
+      { ...input, instance: undefined },
+      { ...input, scene: undefined },
+      { ...input, scene: { ...scene, extra: true } },
+    ])
+      await call('v1_scene_stage', invalid, 'invalid_spec');
     const storedAfter = await rows.getAll();
     expect(storedAfter.find((entry) => entry.node_id === target.nodeId)).toEqual(before);
     const scenes = await raw.addEntity(sceneEntity);
@@ -154,47 +192,5 @@ describe('control acceptance', () => {
     expect(JSON.stringify(await rows.getAll())).not.toContain(replacement.token);
     expect(JSON.stringify([log.mock.calls, error.mock.calls])).not.toContain(created.token);
     expect(JSON.stringify([log.mock.calls, error.mock.calls])).not.toContain(replacement.token);
-  });
-  it('prints CLI credentials once and keeps diagnostics on stderr', async () => {
-    const result = await run(
-      process.execPath,
-      ['apps/hub/dist/node-cli.js', 'create', 'cli-wall', JSON.stringify(grants)],
-      {
-        env: { ...process.env, HUB_CONTROL_SOCKET: socket },
-      }
-    );
-    const token = /Token: ([A-Za-z0-9_-]+)/.exec(result.stdout)?.[1];
-    expect(token).toBeDefined();
-    expect(result.stdout).toContain('Name: cli-wall');
-    expect(result.stdout.split(token!)).toHaveLength(2);
-    expect(result.stderr).toBe('');
-    expect(JSON.stringify(await rows.getAll())).not.toContain(token);
-    await expect(run(process.execPath, ['apps/hub/dist/node-cli.js'])).rejects.toMatchObject({
-      code: 1,
-      stdout: '',
-      stderr: 'Node command failed\n',
-    });
-  });
-  it('AT-C07: uses an owner-only Unix socket and rejects malformed commands', async () => {
-    const entry = await stat(socket);
-    expect(entry.isSocket()).toBe(true);
-    expect(entry.uid).toBe(process.getuid?.());
-    expect(entry.mode & 0o777).toBe(0o600);
-    const before = await rows.getAll();
-    expect(await sendControlCommand(socket, { type: 'unknown' })).toMatchObject({ ok: false });
-    const frame = JSON.stringify({ type: 'node.create', name: 'framing-wall', grants }) + '\n';
-    const response = await new Promise<string>((resolve, reject) => {
-      const connection = connectSocket(socket);
-      let data = '';
-      connection.setTimeout(2000, () => connection.destroy(new Error('No control response')));
-      connection.on('connect', () => connection.end(frame.repeat(2)));
-      connection.on('data', (chunk: Buffer) => {
-        data += chunk.toString();
-      });
-      connection.on('end', () => resolve(data));
-      connection.on('error', reject);
-    });
-    expect(JSON.parse(response)).toMatchObject({ ok: false });
-    expect(await rows.getAll()).toEqual(before);
   });
 });

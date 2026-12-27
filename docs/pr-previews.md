@@ -9,7 +9,7 @@ through the running hub's node and scene operations. The preview supplies its
 own configuration independently of the host's hub, database and provider settings.
 
 The renderer listens on `0.0.0.0:8081`. The hub listens on container loopback
-with local IPC and MCP disabled. Both listeners reject `/mcp`. The host publishes the
+with MCP disabled. Both listeners reject `/mcp`. The host publishes the
 renderer through Traefik over `preview-net` without any published host ports.
 Replacement removes the old container and starts with a new SQLite database
 and display cache in the container filesystem. Shutdown and startup error
@@ -85,7 +85,8 @@ docker build -f Dockerfile.preview -t teletron-preview:smoke .
 bash scripts/preview/smoke.sh
 ```
 
-The smoke check verifies startup with conflicting hub settings, seeded SQLite
+The smoke check verifies the fresh image omits retired entry points,
+startup with conflicting hub settings, seeded SQLite
 tables, rejection of `/mcp` on both listeners, cleanup on SIGTERM and startup
 failure, and rejection of SQLite by the production entry point. It also
 replaces the preview container and compares the display addresses received

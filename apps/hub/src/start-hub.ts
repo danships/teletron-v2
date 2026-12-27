@@ -1,5 +1,4 @@
 import { configureSources } from './config/sources.js';
-import { startControlServer } from './control/control-server.js';
 import { createDatabase } from './db/database.js';
 import { createSessionServer } from './sessions/websocket-server.js';
 
@@ -8,7 +7,6 @@ type HubOptions = { port: number } & (
   | {
       mode: 'production';
       environment: NodeJS.ProcessEnv;
-      controlSocket: string;
       mcpHost: string | undefined;
     }
 );
@@ -35,23 +33,11 @@ async function serveHub(database: Database, options: HubOptions) {
     sources,
     mcp: host ? { host, authenticate: (token) => database.agents.authenticate(token) } : undefined,
   });
-  const { registry, schedules } = sessions;
   try {
     await sessions.listen(options.port, !production);
-    const control = production
-      ? await startControlServer(
-          production.controlSocket,
-          database.nodes,
-          async (id) => registry.closeByTokenId(id, 4002),
-          { scenes: database.scenes, schedules }
-        )
-      : undefined;
     let closing: Promise<void> | undefined;
-    const close = () =>
-      (closing ??= Promise.all([sessions.close(), control?.close()])
-        .then(() => undefined)
-        .finally(() => database.close()));
-    return { nodes: database.nodes, scenes: database.scenes, registry, close };
+    const close = () => (closing ??= sessions.close().finally(() => database.close()));
+    return { nodes: database.nodes, scenes: database.scenes, registry: sessions.registry, close };
   } catch (error) {
     await sessions.close();
     throw error;

@@ -4,19 +4,19 @@ The roadmap is rolling (ADR-043). Work in thin slices. Each slice ends with some
 
 Update the status column when a slice starts or finishes. Dan approves changes to the order.
 
-| Slice | Name                              | Status      |
-| ----- | --------------------------------- | ----------- |
-| 1     | Hub and first display             | In progress |
-| 2     | Scheduling                        | In progress |
-| 3     | MCP control plane                 | In progress |
-| 4     | Events and overlays               | Planned     |
-| 5     | iPixel panel and animation        | Planned     |
-| 6     | Agent-defined sources and history | Planned     |
-| 7     | Bridges and actions               | Planned     |
-| 8     | Capability router                 | Planned     |
-| 9     | Assistant                         | Planned     |
-| 10    | Pet                               | Planned     |
-| 11    | Later                             | Backlog     |
+| Slice | Name                              | Status                                  |
+| ----- | --------------------------------- | --------------------------------------- |
+| 1     | Hub and first display             | In progress                             |
+| 2     | Scheduling                        | In progress                             |
+| 3     | MCP control plane                 | Implemented, test-hub acceptance passed |
+| 4     | Events and overlays               | Planned                                 |
+| 5     | iPixel panel and animation        | Planned                                 |
+| 6     | Agent-defined sources and history | Planned                                 |
+| 7     | Bridges and actions               | Planned                                 |
+| 8     | Capability router                 | Planned                                 |
+| 9     | Assistant                         | Planned                                 |
+| 10    | Pet                               | Planned                                 |
+| 11    | Later                             | Backlog                                 |
 
 ## 1. Hub and first display
 
@@ -50,6 +50,10 @@ Proposed PR split. This is a starting point for the slice 1 spec, not an approve
 - Agent-facing MCP/API replaces and removes the temporary local pairing and
   scene CLI/IPC control stack from slice 1.
 - From here, agents help to build the rest through MCP.
+- S3-PR10 removed temporary ingress after the [test-hub wall cutover
+  rehearsal](https://github.com/danships/teletron-v2/pull/41). The
+  [IPC-free rehearsal](operations/mcp-cutover-acceptance.md) passed AT-MCP07.
+  Production deployment and physical Pi/Caddy sign-off remain pending.
 
 ## 4. Events and overlays
 

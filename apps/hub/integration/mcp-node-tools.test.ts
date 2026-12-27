@@ -1,16 +1,11 @@
 ﻿import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
 import { on, once } from 'node:events';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createConnection } from 'mysql2/promise';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { z } from 'zod';
-import { sendControlCommand } from '../src/control/control-client.js';
-import { startControlServer } from '../src/control/control-server.js';
 import { createDatabase } from '../src/db/database.js';
 import { frame } from '../src/sessions/session.fixture.js';
 import { createSessionServer } from '../src/sessions/websocket-server.js';
@@ -22,8 +17,6 @@ const grants = ['hdmi', 'offline'].map((instance) => ({ type: 'display:web', ins
 const pairing = z.strictObject({ nodeId: z.uuid(), name: z.string(), tokenId: z.uuid(), token: z.string() });
 let database: Awaited<ReturnType<typeof createDatabase>>;
 let hub: ReturnType<typeof createSessionServer>;
-let ipc: Awaited<ReturnType<typeof startControlServer>>;
-let directory: string;
 let endpoint: string;
 let agent: { id: string; token: string };
 let loseIssueResponse = false;
@@ -48,10 +41,6 @@ beforeAll(async () => {
   if (!address || typeof address === 'string') throw new Error('No hub port');
   mcp.host = `127.0.0.1:${address.port}`;
   endpoint = `http://${mcp.host}/mcp`;
-  directory = await mkdtemp(path.join(tmpdir(), 'teletron-mcp-'));
-  ipc = await startControlServer(path.join(directory, 'control.sock'), database.nodes, async (id) =>
-    hub.registry.closeByTokenId(id, 4002)
-  );
   await client.connect(
     new StreamableHTTPClientTransport(new URL(endpoint), {
       requestInit: { headers: { authorization: `Bearer ${agent.token}` } },
@@ -75,10 +64,8 @@ afterEach(() => {
 
 afterAll(async () => {
   await client.close();
-  await ipc?.close();
   await hub?.close();
   await database?.close();
-  if (directory) await rm(directory, { recursive: true, force: true });
   await runSql(`DROP DATABASE IF EXISTS \`${schema}\``);
 });
 
@@ -146,10 +133,9 @@ it.each(['invalid limit', 'unknown field'])('AT-MCP03 rejects list arguments wit
   expect(await list(input, 'invalid_spec')).toMatchObject({ code: 'invalid_spec' });
 });
 
-it('AT-MCP03 shares pairing conflicts and exposes only granted displays, safe IDs and readiness', async () => {
+it('AT-MCP03 rejects pairing conflicts and exposes only granted displays, safe IDs and readiness', async () => {
   const wall = await create('wall');
-  const collision = { type: 'node.create', name: wall.name, grants } as const;
-  expect(await sendControlCommand(path.join(directory, 'control.sock'), collision)).toMatchObject({ ok: false });
+  expect(await call('v1_node_create', { name: wall.name, grants }, true)).toMatchObject({ code: 'conflict' });
   expect(await issue(wall.nodeId, true)).toMatchObject({ code: 'conflict' });
   expect(await call('v1_node_create', { name: 'invalid', grants: [...grants, ...grants] }, true)).toMatchObject({
     code: 'invalid_spec',
