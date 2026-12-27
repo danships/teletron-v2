@@ -1,14 +1,10 @@
-import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { displayDataUpdateBodySchema, sceneSchema, type DisplayDataUpdateBody } from '@teletron/protocol';
 import { expect, it, vi } from 'vitest';
 import { weatherConfiguration } from '../config/weather.js';
-import { startControlServer } from '../control/control-server.js';
+import { callSceneTool } from '../mcp/scene-tools.js';
 import { fixture, frame } from '../sessions/session.fixture.js';
 import { openMeteoSource } from './open-meteo-adapter.js';
 
@@ -58,32 +54,25 @@ it('AT-W05: accepts the geographic boundaries and zero', () => {
   }
 });
 
-it.skipIf(process.platform === 'win32')('assigns the first-display example via the scene CLI', async () => {
+it('validates weather configuration at the scene tool boundary', async () => {
   const f = await fixture();
-  const directory = await mkdtemp(path.join(tmpdir(), 'teletron-weather-'));
-  const socket = path.join(directory, 'hub.sock');
-  const cli = fileURLToPath(new URL('../../dist/scene-cli.js', import.meta.url));
-  const run = promisify(execFile);
   try {
-    const control = await startControlServer(socket, f.nodes, async () => {}, { scenes: f.scenes });
-    try {
-      const apply = () =>
-        run(process.execPath, [cli, 'wall', f.node.node_id, 'hdmi', example], {
-          env: { ...process.env, HUB_CONTROL_SOCKET: socket },
-        });
-      await f.scenes.configureValidation(weatherConfiguration({}).validateScene);
-      await expect(apply()).rejects.toMatchObject({
-        stderr: expect.stringContaining('WEATHER_LATITUDE and WEATHER_LONGITUDE'),
-      });
-      await f.scenes.configureValidation(weatherConfiguration(coordinates).validateScene);
-      const { stdout } = await apply();
-      expect(JSON.parse(stdout)).toMatchObject({ ok: true, revision: 1 });
-    } finally {
-      await control.close();
-    }
+    const input = {
+      name: 'wall',
+      nodeId: f.node.node_id,
+      instance: 'hdmi',
+      scene: await readScene(),
+      expectedRevision: 0,
+    };
+    const context = { ...f, actor: { id: 'local-control', log: f.log } };
+    const apply = () => callSceneTool('v1_scene_apply', input, context);
+    await f.scenes.configureValidation(weatherConfiguration({}).validateScene);
+    await expect(apply()).resolves.toMatchObject({ isError: true, structuredContent: { code: 'invalid_spec' } });
+    expect(f.node).not.toHaveProperty('assignments');
+    await f.scenes.configureValidation(weatherConfiguration(coordinates).validateScene);
+    await expect(apply()).resolves.toMatchObject({ isError: false, structuredContent: { revision: 1 } });
   } finally {
     await f.close();
-    await rm(directory, { recursive: true, force: true });
   }
 });
 

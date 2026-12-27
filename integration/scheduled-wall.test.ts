@@ -1,10 +1,9 @@
-import { execFile } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import path from 'node:path';
-import { promisify } from 'node:util';
 import { expect, it, vi } from 'vitest';
 import type { createDatabase } from '../apps/hub/src/db/database.js';
+import { applySchedule } from '../apps/hub/src/scheduling/schedule-command.js';
 import type { ScheduleConfig, ScheduleSceneReference } from '../apps/hub/src/scheduling/schedule-config.js';
 import { startNode } from '../apps/node/src/hub-connection.js';
 import type { RenderState } from '../apps/node/src/renderer/render-state.js';
@@ -12,7 +11,6 @@ import { sceneSchema } from '../packages/protocol/src/index.js';
 import { cache, close, listen, openKiosk, pairDisplay, stack } from './wall.fixture.js';
 
 const address = 'scheduled-wall/hdmi';
-const run = promisify(execFile);
 const fetchHttp = fetch;
 const fixed = (durationMs: number) => ({ kind: 'fixed' as const, durationMs, minMs: durationMs, maxMs: durationMs });
 const newer = (revision: number) => (state: RenderState) => (state.display?.sceneRev ?? 0) > revision;
@@ -99,21 +97,34 @@ async function stageWall(database: Awaited<ReturnType<typeof createDatabase>>, n
   };
 }
 
-it('AT-SCH11: the paired kiosk schedules, caches, and reconciles the current window', async () => {
+async function upgradeWall(wall: Wall) {
+  const legacy = await wall.startHub(false);
+  const paired = await pairDisplay(legacy, 'scheduled-wall');
+  const pins = await stageWall(legacy, paired.nodeId);
+  const config = configuration(pins);
+  const { versionId } = await applySchedule(config, legacy.nodes, legacy.scenes);
+  const stored = await legacy.nodes.read();
+  await wall.stopHub();
+  await wall.seedLegacySceneHistory();
+  const database = await wall.startHub();
+  expect(await database.nodes.read()).toEqual(stored);
+  const { sceneId } = pins.static;
+  expect(await wall.call('v1_scene_history', { sceneId })).toMatchObject({
+    items: [{ versionId: pins.static.versionId, actor: null }],
+  });
+  expect(await wall.call('v1_schedule_get', { address, versionId })).toMatchObject({
+    config,
+    actor: 'local-control',
+    candidate: true,
+    active: false,
+  });
+  return { database, paired, pins, config, versionId };
+}
+
+it('AT-MCP06 / AT-SCH11: the existing kiosk schedules, caches, and reconciles the current window', async () => {
   await using cleanup = new AsyncDisposableStack();
   const wall = await stack(cleanup, 15_000);
-  const database = await wall.startHub(true);
-  const paired = await pairDisplay(database, 'scheduled-wall');
-  const pins = await stageWall(database, paired.nodeId);
-  const file = path.join(wall.directory, 'schedule.json');
-  await writeFile(file, JSON.stringify(configuration(pins)));
-  const cli = async (...arguments_: string[]) => {
-    const { stdout } = await run(process.execPath, ['apps/hub/dist/schedule-cli.js', ...arguments_], {
-      env: { HUB_CONTROL_SOCKET: wall.controlSocket },
-      timeout: 5000,
-    });
-    return JSON.parse(stdout);
-  };
+  const { database, paired, pins, config, versionId } = await upgradeWall(wall);
   const probe = createServer();
   const port = await listen(probe);
   await close(probe);
@@ -151,11 +162,17 @@ it('AT-SCH11: the paired kiosk schedules, caches, and reconciles the current win
     const initial = await kiosk.until((state) => !state.offline);
     expect(kiosk.text('.column-2')).toBe('Static wall');
     const initialCache = await cache(wall.directory);
-    await expect(cli(file)).resolves.toMatchObject({ ok: true, address, versionId: expect.any(String) });
+    await expect(
+      wall.call('v1_schedule_apply', {
+        json: JSON.stringify(config),
+        expectedCandidateVersionId: versionId,
+        requestId: randomUUID(),
+      })
+    ).resolves.toEqual({ address, versionId });
     expect(await cache(wall.directory)).toBe(initialCache);
     expect(wall.requests).toEqual({ weather: 0, youtube: 0 });
 
-    await expect(cli('enable', address)).resolves.toMatchObject({ ok: true, address });
+    await expect(wall.call('v1_schedule_enable', { address, versionId })).resolves.toMatchObject({ address });
     const friday = await checkPlaylist(kiosk, wall, database, initial.display!.sceneRev);
     const gap = await checkGap(kiosk, wall, friday);
 
@@ -172,7 +189,7 @@ it('AT-SCH11: the paired kiosk schedules, caches, and reconciles the current win
     const clock = kiosk.text('.column-1');
     // Cross the next window start while the hub is down. Reconnect after it restarts.
     vi.setSystemTime(new Date('2026-12-12T00:01:00Z'));
-    await wall.startHub(true);
+    await wall.startHub();
     frames.length = 0;
     await vi.advanceTimersByTimeAsync(1000);
     expect(kiosk.text('.column-1')).not.toBe(clock);
@@ -186,10 +203,9 @@ it('AT-SCH11: the paired kiosk schedules, caches, and reconciles the current win
     expect(frames.slice(0, 3)).toEqual(['welcome', 'display.scene.set', 'session.ready']);
     expect(wall.requests).toEqual({ weather: 2, youtube: 2 });
 
-    await expect(cli('disable', address, pins.static.sceneId, pins.static.versionId)).resolves.toMatchObject({
-      ok: true,
-      address,
-    });
+    await expect(
+      wall.call('v1_schedule_disable', { address, ...pins.static, expectedActiveVersionId: versionId })
+    ).resolves.toMatchObject({ address });
     const disabled = await kiosk.until((state) => state.display!.sceneRev > ready.display!.sceneRev);
     expect(disabled.offline).toBe(false);
     expect(kiosk.text('.column-2')).toBe('Static wall');
