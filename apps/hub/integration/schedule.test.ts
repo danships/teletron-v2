@@ -1,18 +1,11 @@
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createConnection as connectSocket } from 'node:net';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { promisify } from 'node:util';
+import { readFile } from 'node:fs/promises';
 import { createConnection } from 'mysql2/promise';
 import { SuperSave } from 'supersave';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { configureSources } from '../src/config/sources.js';
 import { weatherConfigurationMessage } from '../src/config/weather.js';
 import { youtubeConfigurationMessage } from '../src/config/youtube.js';
-import { sendControlCommand } from '../src/control/control-client.js';
-import { startControlServer } from '../src/control/control-server.js';
 import { createDatabase } from '../src/db/database.js';
 import { nodeEntity } from '../src/db/schema/node.js';
 import { sceneEntity } from '../src/db/schema/scene.js';
@@ -20,8 +13,9 @@ import type { NodeRecord } from '../src/nodes/node-record.js';
 import type { SceneRecord } from '../src/scenes/scene-record.js';
 import { scene } from '../src/scenes/scene.fixture.js';
 import { scheduleFixture } from '../src/scheduling/schedule-fixtures.js';
-import { ScheduleActivation } from '../src/scheduling/schedule-activation.js';
-import { SessionRegistry } from '../src/sessions/session-registry.js';
+import { applySchedule } from '../src/scheduling/schedule-command.js';
+import { createSessionServer } from '../src/sessions/websocket-server.js';
+import { callMcp, connectMcp } from './mcp-client.js';
 import { parseTestDatabaseUrl } from './test-database-url.js';
 
 const base = parseTestDatabaseUrl(process.env['DATABASE_URL']);
@@ -30,16 +24,34 @@ const url = new URL(`/${name}`, base).href;
 const old = '2020-01-01T00:00:00.000Z';
 const coordinates = { WEATHER_LATITUDE: '52', WEATHER_LONGITUDE: '5' };
 const providers = { ...coordinates, YOUTUBE_API_KEY: 'test-key', YOUTUBE_CHANNEL_ID: 'test-channel' };
-const run = promisify(execFile);
 let database: Awaited<ReturnType<typeof createDatabase>>;
-let server: Awaited<ReturnType<typeof startControlServer>> | undefined;
+let server: ReturnType<typeof createSessionServer>;
 let raw: SuperSave;
-let directory: string;
-let socket: string;
+let client: Awaited<ReturnType<typeof connectMcp>>;
+let actor: string;
+let token: string;
+let loseResponse = false;
 
 async function openControl() {
-  const schedules = new ScheduleActivation(database.nodes, database.scenes, new SessionRegistry(() => {}));
-  server = await startControlServer(socket, database.nodes, async () => {}, { scenes: database.scenes, schedules });
+  const mcp = { host: '', authenticate: database.agents.authenticate.bind(database.agents) };
+  server = createSessionServer(database.nodes, { scenes: database.scenes, mcp });
+  await server.listen(0);
+  const binding = server.http.address();
+  if (!binding || typeof binding === 'string') throw new Error('No hub port');
+  mcp.host = `127.0.0.1:${binding.port}`;
+  client = await connectMcp(binding.port, token, async (input, init) => {
+    const response = await fetch(input, init);
+    if (!loseResponse) return response;
+    loseResponse = false;
+    await response.arrayBuffer();
+    throw new Error('Fixture lost the committed response');
+  });
+}
+
+async function stop() {
+  await client?.close();
+  await server?.close();
+  await database?.close();
 }
 
 beforeAll(async () => {
@@ -48,16 +60,15 @@ beforeAll(async () => {
   await connection.end();
   raw = await SuperSave.create(url);
   database = await createDatabase(url);
-  directory = await mkdtemp(path.join(tmpdir(), 'teletron-schedule-'));
-  socket = path.join(directory, 'hub.sock');
+  const issued = await database.agents.issue('schedule-acceptance');
+  actor = issued.agent.agent_id;
+  token = issued.token;
   await openControl();
 });
 
 afterAll(async () => {
-  await server?.close();
-  await database?.close();
+  await stop();
   await raw?.close();
-  if (directory) await rm(directory, { recursive: true, force: true });
   const connection = await createConnection(base);
   await connection.query(`DROP DATABASE \`${name}\``);
   await connection.end();
@@ -87,34 +98,31 @@ function configFor(address: string, fallback: { sceneId: string; versionId: stri
   return { ...config, address, fallback };
 }
 
-function command(config: unknown) {
-  return { type: 'schedule.apply', json: JSON.stringify(config) };
-}
+const apply = 'v1_schedule_apply';
+const call = (name: string, arguments_: Record<string, unknown>, error?: string) =>
+  callMcp(client, name, arguments_, error);
+const command = (config: unknown, expectedCandidateVersionId: unknown = null) => ({
+  json: JSON.stringify(config),
+  requestId: randomUUID(),
+  expectedCandidateVersionId,
+});
 
-it('AT-SCH07: enables and disables one saved display through the schedule CLI', async () => {
+it('AT-SCH07: enables and disables one saved display through MCP', async () => {
   const node = await seedDisplay('activate');
   const address = 'activate/hdmi';
   const clock = await database.scenes.stage('activate-clock', node.node_id, 'hdmi', scene);
-  const config = await sendControlCommand(socket, command(configFor(address, clock)));
-  expect(config).toMatchObject({ ok: true, versionId: expect.any(String) });
-  const invoke = async (...arguments_: string[]) => {
-    const { stdout } = await run(process.execPath, ['apps/hub/dist/schedule-cli.js', ...arguments_], {
-      env: { ...process.env, HUB_CONTROL_SOCKET: socket },
-    });
-    return JSON.parse(stdout);
-  };
-  await expect(invoke('enable', address)).resolves.toEqual({ ok: true, address, revision: 1 });
+  const config = await call(apply, command(configFor(address, clock)));
+  expect(config).toMatchObject({ versionId: expect.any(String) });
+  const enable = () => call('v1_schedule_enable', { address, versionId: config['versionId'] });
+  await expect(enable()).resolves.toEqual({ address, revision: 1 });
   await expect(database.scenes.apply('activate-clock', node.node_id, 'hdmi', scene)).rejects.toThrow('scheduled');
-  await server?.close();
-  await database.close();
+  await stop();
   database = await createDatabase(url);
   await openControl();
-  await expect(invoke('enable', address)).resolves.toEqual({ ok: true, address, revision: 1 });
-  await expect(invoke('disable', address, clock.sceneId, clock.versionId)).resolves.toEqual({
-    ok: true,
-    address,
-    revision: 2,
-  });
+  await expect(enable()).resolves.toEqual({ address, revision: 1 });
+  await expect(
+    call('v1_schedule_disable', { address, ...clock, expectedActiveVersionId: config['versionId'] })
+  ).resolves.toEqual({ address, revision: 2 });
   const rows = await database.nodes.read();
   const stored = rows.find(({ node_id }) => node_id === node.node_id)!;
   expect(stored.schedules?.[0]?.active_version_id).toBeUndefined();
@@ -125,30 +133,24 @@ it('AT-SCH07: enables and disables one saved display through the schedule CLI', 
   });
 });
 
-it('AT-SCH04: saves via the CLI, preserves static delivery and reads legacy and scheduled nodes after restart', async () => {
+it('AT-SCH04: saves via MCP, preserves static delivery and reads legacy and scheduled nodes after restart', async () => {
   const node = await seedDisplay('scheduled');
   const legacy = await seedDisplay('legacy');
   const current = await database.scenes.apply('static', node.node_id, 'hdmi', scene);
   const fallback = await database.scenes.stage('fallback', node.node_id, 'hdmi', scene);
   const config = configFor('scheduled/hdmi', fallback);
-  const file = path.join(directory, 'schedule.json');
-  const json = JSON.stringify(config);
-  await writeFile(file, '\n'.repeat(262_144 - Buffer.byteLength(json)) + json);
+  const request = command(config);
+  const pad = (bytes: number) => ({
+    ...request,
+    json: '\n'.repeat(bytes - Buffer.byteLength(request.json)) + request.json,
+  });
   const publish = vi.fn(() => true);
   database.scenes.onAssignment(publish);
-  const invoke = () =>
-    run(process.execPath, ['apps/hub/dist/schedule-cli.js', file], {
-      env: { ...process.env, HUB_CONTROL_SOCKET: socket },
-    });
-  const { stdout } = await invoke();
-  const response = JSON.parse(stdout);
-  expect(response).toEqual({ ok: true, versionId: expect.any(String), address: config.address });
-  await writeFile(file, ' '.repeat(262_145 - Buffer.byteLength(json)) + json);
-  await expect(invoke()).rejects.toMatchObject({ stderr: expect.stringContaining('262144 bytes') });
+  const response = await call(apply, pad(262_144));
+  expect(response).toEqual({ versionId: expect.any(String), address: config.address });
+  await call(apply, pad(262_145), 'invalid_spec');
   expect(publish).not.toHaveBeenCalled();
-  await server?.close();
-  server = undefined;
-  await database.close();
+  await stop();
   database = await createDatabase(url);
   await configureSources(database.scenes, {});
   await openControl();
@@ -159,28 +161,27 @@ it('AT-SCH04: saves via the CLI, preserves static delivery and reads legacy and 
     schedules: [
       {
         instance: 'hdmi',
-        candidate_version_id: response.versionId,
-        versions: [{ id: response.versionId, config, actor: 'local-control', created_at: expect.any(String) }],
+        candidate_version_id: response['versionId'],
+        versions: [{ id: response['versionId'], config, actor, created_at: expect.any(String) }],
       },
     ],
   });
   const before = await database.nodes.read();
-  const oversized = { type: 'schedule.apply', json: ' '.repeat(262_145 - Buffer.byteLength(json)) + json };
-  expect(await sendControlCommand(socket, oversized)).toMatchObject({ ok: false });
-  for (const invalid of [
-    { ...config, address: 'unknown/hdmi' },
-    { ...config, address: 'scheduled/denied' },
-    { ...config, fallback: { ...fallback, versionId: randomUUID() } },
-    { ...config, fallback: { sceneId: current.scene_id, versionId: fallback.versionId } },
-  ]) {
-    expect(await sendControlCommand(socket, command(invalid))).toMatchObject({ ok: false });
+  await call(apply, pad(262_145), 'invalid_spec');
+  for (const [invalid, error] of [
+    [{ ...config, address: 'unknown/hdmi' }, 'unavailable'],
+    [{ ...config, address: 'scheduled/denied' }, 'unavailable'],
+    [{ ...config, fallback: { ...fallback, versionId: randomUUID() } }, 'unavailable'],
+    [{ ...config, fallback: { sceneId: current.scene_id, versionId: fallback.versionId } }, 'unavailable'],
+  ] as const) {
+    await call(apply, command(invalid, response['versionId']), error);
   }
   await database.nodes.run(async () => {
     const stored = before.find((record) => record.node_id === node.node_id)!;
     await database.nodes.rememberDisplayLimits(stored, ['hdmi'], 1);
   });
   const limited = await database.nodes.read();
-  expect(await sendControlCommand(socket, command(config))).toMatchObject({ ok: false });
+  await call(apply, command(config, response['versionId']), 'invalid_spec');
   expect(await database.nodes.read()).toEqual(limited);
   expect(limited.find((record) => record.node_id === node.node_id)?.schedules).toEqual(
     before.find((record) => record.node_id === node.node_id)?.schedules
@@ -202,7 +203,8 @@ it('AT-SCH05: retries after a lost response and keeps fallback and playlist pins
   const config = configFor('retry/hdmi', pin(0), pin(1));
   const request = command(config);
   await configureSources(database.scenes, {});
-  expect(await sendControlCommand(socket, request)).toEqual({ ok: false, error: weatherConfigurationMessage });
+  await expect(applySchedule(config, database.nodes, database.scenes)).rejects.toThrow(weatherConfigurationMessage);
+  await call(apply, request, 'invalid_spec');
   const stored = async () => {
     const records = await database.nodes.read();
     return records.find((record) => record.node_id === node.node_id)!;
@@ -210,27 +212,18 @@ it('AT-SCH05: retries after a lost response and keeps fallback and playlist pins
   const before = await stored();
   expect(before.schedules).toBeUndefined();
   await configureSources(database.scenes, coordinates);
-  expect(await sendControlCommand(socket, request)).toEqual({ ok: false, error: youtubeConfigurationMessage });
+  await expect(applySchedule(config, database.nodes, database.scenes)).rejects.toThrow(youtubeConfigurationMessage);
+  await call(apply, request, 'invalid_spec');
   await configureSources(database.scenes, providers);
-  const save = database.nodes.save.bind(database.nodes);
-  await new Promise<void>((resolve, reject) => {
-    const connection = connectSocket(socket);
-    vi.spyOn(database.nodes, 'save').mockImplementationOnce(async (record) => {
-      await save(record);
-      connection.destroy();
-    });
-    connection.on('error', reject);
-    connection.on('data', (data: Buffer) => reject(new Error(`Unexpected fixture response ${data.toString()}`)));
-    connection.on('connect', () => connection.end(`${JSON.stringify(request)}\n`));
-    connection.on('close', () => resolve());
-  });
+  loseResponse = true;
+  await expect(call(apply, request)).rejects.toThrow('Fixture lost the committed response');
   const interrupted = await stored();
   const saved = interrupted.schedules![0]!;
   expect(saved.versions).toHaveLength(1);
-  expect(await sendControlCommand(socket, request)).toMatchObject({ ok: true, versionId: saved.candidate_version_id });
+  expect(await call(apply, request)).toMatchObject({ versionId: saved.candidate_version_id });
   const retried = await stored();
   expect(retried.schedules).toEqual([saved]);
-  expect(await sendControlCommand(socket, command(configFor(config.address, pin(2))))).toMatchObject({ ok: true });
+  await call(apply, command(configFor(config.address, pin(2)), saved.candidate_version_id));
 
   await expect(configureSources(database.scenes, {})).resolves.toEqual([]);
   await database.scenes.stage('pins', node.node_id, 'hdmi', scene);
@@ -265,7 +258,7 @@ it('AT-SCH05: keeps the last 20 or 30 days of schedules and protects the active 
     ...node,
     schedules: [{ instance: 'hdmi', candidate_version_id: versions.at(-1)!.id, active_version_id: active, versions }],
   });
-  expect(await sendControlCommand(socket, command({ ...config, timeZone: 'UTC' }))).toMatchObject({ ok: true });
+  await call(apply, command({ ...config, timeZone: 'UTC' }, versions.at(-1)!.id));
   const records = await database.nodes.read();
   const [schedule] = records.find((record) => record.node_id === node.node_id)!.schedules!;
   expect(schedule?.active_version_id).toBe(active);

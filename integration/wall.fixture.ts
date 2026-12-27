@@ -5,13 +5,16 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createConnection } from '../apps/hub/node_modules/mysql2/promise.js';
+import { SuperSave } from '../apps/hub/node_modules/supersave/dist/index.js';
 import { Window } from '../apps/node/node_modules/happy-dom/lib/index.js';
 import { expect } from 'vitest';
+import { callMcp, connectMcp } from '../apps/hub/integration/mcp-client.js';
 import { parseTestDatabaseUrl } from '../apps/hub/integration/test-database-url.js';
 import { configureSources } from '../apps/hub/src/config/sources.js';
-import { startControlServer } from '../apps/hub/src/control/control-server.js';
 import { createDatabase } from '../apps/hub/src/db/database.js';
+import { sceneEntity } from '../apps/hub/src/db/schema/scene.js';
 import { executeCommand } from '../apps/hub/src/nodes/node-commands.js';
+import type { SceneRecord } from '../apps/hub/src/scenes/scene-record.js';
 import { createSessionServer } from '../apps/hub/src/sessions/websocket-server.js';
 import type { RenderState } from '../apps/node/src/renderer/render-state.js';
 import { renderScene } from '../apps/node/src/renderer/scene-renderer.js';
@@ -100,26 +103,7 @@ async function providerFixture(cleanup: AsyncDisposableStack) {
   return { key, requests, fetchProvider, updateCount: () => (count = '124000') };
 }
 
-function startWallControl(
-  socket: string,
-  database: Awaited<ReturnType<typeof createDatabase>>,
-  hub: ReturnType<typeof createSessionServer>
-) {
-  return startControlServer(
-    socket,
-    database.nodes,
-    async (id) => {
-      hub.registry.closeByTokenId(id, 4002);
-    },
-    { scenes: database.scenes, schedules: hub.schedules }
-  );
-}
-
-export async function stack(cleanup: AsyncDisposableStack, sourceIntervalMs?: number) {
-  const base = parseTestDatabaseUrl(process.env['DATABASE_URL']);
-  const directory = await mkdtemp(path.join(tmpdir(), 'teletron-wall-'));
-  cleanup.defer(() => rm(directory, { recursive: true, force: true }));
-  const { key, requests, fetchProvider, updateCount } = await providerFixture(cleanup);
+async function disposableDatabase(cleanup: AsyncDisposableStack, base: string) {
   const admin = cleanup.adopt(await createConnection(base), (connection) => connection.end());
   const schema = `teletron_test_${randomUUID().replaceAll('-', '')}`;
   const url = new URL(base);
@@ -128,21 +112,44 @@ export async function stack(cleanup: AsyncDisposableStack, sourceIntervalMs?: nu
     await admin.query('DROP DATABASE IF EXISTS ??', [schema]);
   });
   await admin.query('CREATE DATABASE ??', [schema]);
+  return url;
+}
+
+async function seedLegacySceneHistory(url: URL) {
+  const raw = await SuperSave.create(url.href);
+  try {
+    const scenes = await raw.addEntity<SceneRecord>(sceneEntity);
+    for (const scene of await scenes.getAll()) {
+      const versions = scene.versions.map(({ id, version, spec, created_at }) => ({ id, version, spec, created_at }));
+      await scenes.update({ ...scene, versions });
+    }
+  } finally {
+    await raw.close();
+  }
+}
+
+export async function stack(cleanup: AsyncDisposableStack, sourceIntervalMs?: number) {
+  const base = parseTestDatabaseUrl(process.env['DATABASE_URL']);
+  const directory = await mkdtemp(path.join(tmpdir(), 'teletron-wall-'));
+  cleanup.defer(() => rm(directory, { recursive: true, force: true }));
+  const { key, requests, fetchProvider, updateCount } = await providerFixture(cleanup);
+  const url = await disposableDatabase(cleanup, base);
   const logs: unknown[] = [];
   const completed = Promise.withResolvers<void>();
   let runningHub = new AsyncDisposableStack();
   cleanup.defer(() => runningHub.disposeAsync());
   let hubPort = 0;
-  const controlSocket = path.join(directory, 'hub.sock');
+  let agentToken: string | undefined;
+  let client: Awaited<ReturnType<typeof connectMcp>>;
   return {
     directory,
     key,
     logs,
     requests,
-    controlSocket,
+    call: (name: string, arguments_: Record<string, unknown>) => callMcp(client, name, arguments_),
     updateCount,
     hubPort: () => hubPort,
-    async startHub(withControl = false) {
+    async startHub(withMcp = true) {
       await using startup = new AsyncDisposableStack();
       const database = startup.adopt(await createDatabase(url.href), (database) => database.close());
       const sources = await configureSources(
@@ -155,22 +162,26 @@ export async function stack(cleanup: AsyncDisposableStack, sourceIntervalMs?: nu
         },
         { weather: fetchProvider, youtube: fetchProvider }
       );
+      const mcp = { host: '', authenticate: database.agents.authenticate.bind(database.agents) };
       const hub = createSessionServer(database.nodes, {
         scenes: database.scenes,
         sources: sourceIntervalMs ? sources.map((source) => ({ ...source, intervalMs: sourceIntervalMs })) : sources,
         log: (entry) => logs.push(entry),
         onSceneDone: () => completed.resolve(),
+        mcp: withMcp ? mcp : undefined,
       });
       startup.defer(() => hub.close());
       hubPort = await listen(hub.http, hubPort);
-      if (withControl) {
-        const control = await startWallControl(controlSocket, database, hub);
-        startup.defer(() => control.close());
+      if (withMcp) {
+        mcp.host = `127.0.0.1:${hubPort}`;
+        if (!agentToken) ({ token: agentToken } = await database.agents.issue('wall-fixture'));
+        client = startup.adopt(await connectMcp(hubPort, agentToken), (client) => client.close());
       }
       runningHub = startup.move();
       return database;
     },
     stopHub: () => runningHub.disposeAsync(),
+    seedLegacySceneHistory: () => seedLegacySceneHistory(url),
     completed: completed.promise,
   };
 }

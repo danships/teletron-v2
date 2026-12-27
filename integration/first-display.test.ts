@@ -3,15 +3,31 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { startNode } from '../apps/node/src/hub-connection.js';
-import { cache, close, listen, openKiosk, pairDisplay, stack } from './wall.fixture.js';
+import { cache, close, listen, openKiosk, stack } from './wall.fixture.js';
+
+type Pairing = { nodeId: string; name: string; token: string };
 
 it('AT-E01–E04, AT-Y04: the three-module wall survives hub and node restarts', async () => {
   await using cleanup = new AsyncDisposableStack();
   const f = await stack(cleanup);
-  const database = await f.startHub();
-  const paired = await pairDisplay(database, 'wall-pi');
+  await f.startHub();
   const example = new URL('../examples/scenes/first-display.json', import.meta.url);
-  await database.scenes.apply('wall', paired.nodeId, 'hdmi', JSON.parse(await readFile(example, 'utf8')));
+  const spec = JSON.parse(await readFile(example, 'utf8'));
+  const pair = async (name: string, scene = spec) => {
+    const node = (await f.call('v1_node_create', {
+      name,
+      grants: [{ type: 'display:web', instance: 'hdmi', scope: 'local' }],
+    })) as Pairing;
+    await f.call('v1_scene_apply', {
+      name: 'wall',
+      nodeId: node.nodeId,
+      instance: 'hdmi',
+      scene,
+      expectedRevision: 0,
+    });
+    return node;
+  };
+  const paired = await pair('wall-pi');
   const probe = createServer();
   const rendererPort = await listen(probe);
   await close(probe);
@@ -72,9 +88,8 @@ it('AT-E01–E04, AT-Y04: the three-module wall survives hub and node restarts',
 
     frames.length = 0;
     f.updateCount();
-    const restarted = await f.startHub();
-    const warm = await pairDisplay(restarted, 'warm-pi');
-    await restarted.scenes.apply('wall', warm.nodeId, 'hdmi', offline.display?.scene);
+    await f.startHub();
+    const warm = await pair('warm-pi', offline.display?.scene);
     let updates = 0;
     const warmed = Promise.withResolvers<void>();
     stopWarm = await startNode(
