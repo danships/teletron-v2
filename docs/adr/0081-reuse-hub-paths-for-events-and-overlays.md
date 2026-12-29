@@ -1,6 +1,8 @@
 # ADR-081: Reuse hub paths for events and overlays
 
 - Status: Proposed
+- Date: 2026-12-29
+- Deciders: Dan
 - Source: [Spec 004](../specs/004-events-and-overlays.md)
 
 ## Context

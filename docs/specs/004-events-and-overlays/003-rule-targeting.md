@@ -16,7 +16,7 @@ Define the rule and policy documents and a shared resolver for runtime and previ
 
 ## Acceptance Tests Covered
 
-- AT-EVT03
+- AT-EVT03 (target resolution in PR 3, delivery in PR 8)
 
 ## Verification
 
