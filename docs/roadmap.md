@@ -58,6 +58,7 @@ Proposed PR split. This is a starting point for the slice 1 spec, not an approve
 ## 4. Events and overlays
 
 - Events, webhooks, rules and overlays with the priority stack.
+- [Proposed spec and PR breakdown](specs/004-events-and-overlays.md).
 
 ## 5. iPixel panel and animation
 

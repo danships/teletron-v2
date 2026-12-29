@@ -95,6 +95,7 @@ This folder holds the architecture decisions for Teletron. The source for ADR-00
 | [ADR-078](0078-reuse-live-hub-for-preview-seeding.md) | Reuse the live hub for preview seeding | Proposed |
 | [ADR-079](0079-reuse-mcp-for-wall-acceptance.md) | Reuse the MCP SDK for wall acceptance | Proposed |
 | [ADR-080](0080-remove-temporary-hub-ingress.md) | Remove temporary hub ingress | Proposed |
+| [ADR-081](0081-reuse-hub-paths-for-events-and-overlays.md) | Reuse hub paths for events and overlays | Proposed |
 
 ## Deferred
 
