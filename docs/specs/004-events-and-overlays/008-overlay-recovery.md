@@ -18,7 +18,7 @@ Connect the accepted event to configured rules, durable stack transitions and th
 
 ## Acceptance Tests Covered
 
-- AT-EVT03, AT-EVT06
+- AT-EVT03 (live targeting and delivery), AT-EVT06 (durable recovery, clear and policy changes)
 
 ## Verification
 

@@ -17,7 +17,7 @@ Render one web overlay over the existing base scene. Negotiate 1.3 once the node
 
 ## Acceptance Tests Covered
 
-- AT-EVT05
+- AT-EVT05 (node rendering, local expiry, scene isolation and snapshot ordering)
 
 ## Verification
 

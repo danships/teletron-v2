@@ -16,7 +16,7 @@ Add the shared schema for a single authoritative overlay snapshot per address.
 
 ## Acceptance Tests Covered
 
-- AT-EVT05, AT-EVT06
+- AT-EVT05 (wire schema and bounds), AT-EVT06 (mixed-version negotiation and receive limits)
 
 ## Verification
 

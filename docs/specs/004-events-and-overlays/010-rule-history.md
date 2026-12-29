@@ -16,7 +16,7 @@ Add inspection and append-only restore with the existing MCP history conventions
 
 ## Acceptance Tests Covered
 
-- AT-EVT07
+- AT-EVT07 (authenticated history and restore tools)
 
 ## Verification
 

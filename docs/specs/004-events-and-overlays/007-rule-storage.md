@@ -17,7 +17,7 @@ Add rule history and display event policy through the existing database and writ
 
 ## Acceptance Tests Covered
 
-- AT-EVT07
+- AT-EVT07 (repository validation, guards, attribution, retention and restore provenance)
 
 ## Verification
 

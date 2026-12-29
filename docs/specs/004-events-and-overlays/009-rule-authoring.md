@@ -17,7 +17,7 @@ Expose the existing domain commands through the authenticated Slice 3 MCP transp
 
 ## Acceptance Tests Covered
 
-- AT-EVT07
+- AT-EVT07 (authenticated preview, apply, disable and policy tools)
 
 ## Verification
 
