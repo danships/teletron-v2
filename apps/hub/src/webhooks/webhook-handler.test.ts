@@ -110,3 +110,49 @@ it('finishes an in-flight request with 429 when shutdown starts', async () => {
   expect(await incoming).toBe(429);
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
+
+it('keeps the 413 response when a chunked body overflows during shutdown', async () => {
+  const { request } = await import('node:http');
+  const handler = createWebhookHandler(
+    [{ id: 'door', type: 'x', category: 'y', secret: 'token' }],
+    () => {},
+    () => {}
+  );
+  const server = createServer();
+  let closing: Promise<void> | undefined;
+  const statuses: number[] = [];
+  server.on('request', (incoming, response) => {
+    const writeHead = response.writeHead.bind(response);
+    vi.spyOn(response, 'writeHead').mockImplementation((status, ...arguments_) => {
+      statuses.push(status);
+      return writeHead(status, ...arguments_);
+    });
+    handler.request(incoming, response);
+    closing = handler.close();
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('missing address');
+  const status = await new Promise<number | undefined>((resolve, reject) => {
+    const outgoing = request(
+      {
+        host: '127.0.0.1',
+        port: address.port,
+        path: '/webhooks/door',
+        method: 'POST',
+        headers: { authorization: 'Bearer token', 'content-type': 'application/json', 'transfer-encoding': 'chunked' },
+      },
+      (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      }
+    );
+    outgoing.on('error', reject);
+    outgoing.end('x'.repeat(1025));
+  });
+  await closing;
+  expect(status).toBe(413);
+  expect(statuses).toEqual([413]);
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+});

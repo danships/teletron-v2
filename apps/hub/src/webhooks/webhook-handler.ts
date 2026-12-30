@@ -16,9 +16,8 @@ export function createWebhookHandler(hooks: Hook[], dispatch: (event: WebhookEve
 
   async function accept(request: IncomingMessage, response: ServerResponse, hook: Hook) {
     const body = await readBody(request, response, 1024);
-    if (response.destroyed) return;
+    if (!body || response.destroyed) return;
     if (stopping) return rejectRequest(response, 429);
-    if (!body) return;
     const value = parseValue(body);
     if (value === undefined) return rejectRequest(response, 400);
     if (!queue.admit(hook, value)) return rejectRequest(response, 429);
