@@ -1,3 +1,4 @@
+import { webhookConfiguration } from './config/webhooks.js';
 import { configureSources } from './config/sources.js';
 import { createDatabase } from './db/database.js';
 import { createSessionServer } from './sessions/websocket-server.js';
@@ -31,6 +32,7 @@ async function serveHub(database: Database, options: HubOptions) {
   const sessions = createSessionServer(database.nodes, {
     scenes: database.scenes,
     sources,
+    webhooks: production ? webhookConfiguration(production.environment) : [],
     mcp: host ? { host, authenticate: (token) => database.agents.authenticate(token) } : undefined,
   });
   try {

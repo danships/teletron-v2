@@ -26,6 +26,14 @@ Protect the root `.env` file with mode `0600`. Set these variables on the hub:
 | `YOUTUBE_API_KEY`                       | API key from a project with YouTube Data API v3 enabled              |
 | `YOUTUBE_CHANNEL_ID`                    | ID of the channel with a public subscriber count                     |
 
+Webhook ingress is opt-in. Set `HUB_WEBHOOKS` to a JSON array such as
+`[{"id":"door","type":"door.open","category":"home","secretEnv":"DOOR_WEBHOOK_TOKEN"}]`
+and set the named environment variable to a long random, distinct bearer (for example, generate one with `openssl rand -hex 32`) containing only letters,
+digits, underscores or hyphens. Configure no more than 16 hooks. Missing credentials
+leave the hook unavailable. Send `POST /webhooks/door` with that bearer, the `Content-Type: application/json` header, and a JSON
+body such as `{"value":1}`. Keep the environment file and bearer private; do not log
+request bodies or authorization headers at Caddy. Each accepted POST is a new event.
+
 Keep the YouTube key on the hub. The wall labels the count as rounded because
 the provider rounds it down to three significant figures.
 [YouTube channel statistics](https://developers.google.com/youtube/data/reference/rest/v3/channels#statistics.subscriberCount)
@@ -117,7 +125,7 @@ Caddy on the same host as the hub, the site can use this route:
 
 ```caddyfile
 hub.example.com {
-    @hub path /ws /mcp
+    @hub path /ws /mcp /webhooks/*
     handle @hub {
         reverse_proxy 127.0.0.1:8080
     }
@@ -128,7 +136,7 @@ hub.example.com {
 ```
 
 Allow public HTTPS through Caddy and keep the hub port private. The public
-upstream allowlist is the exact `/ws` and `/mcp` paths. Keep local maintenance
+upstream allowlist includes `/ws`, `/mcp`, and `/webhooks/*`; the hub validates each webhook path. Keep local maintenance
 and test or preview services outside that upstream.
 
 Set the Pi variables in its repository-root `.env`:

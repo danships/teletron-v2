@@ -1,6 +1,6 @@
 # Spec 004: Events and overlays
 
-- Status: Proposed
+- Status: Approved
 - Roadmap slice: [4](../roadmap.md#4-events-and-overlays)
 - Related ADRs: [ADR-015](../adr/0015-pushed-data-are-sources-too.md), [ADR-029](../adr/0029-overlay-priority-stack.md), [ADR-030](../adr/0030-rules-target-displays-by-address-tags-or-both.md), [ADR-034](../adr/0034-versioning-of-specs-scenes-and-rules-with-rollback.md), [ADR-048](../adr/0048-pet-events-in-the-event-bus-with-slow-escalation-and-a-ceili.md)
 
