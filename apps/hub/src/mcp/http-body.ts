@@ -7,8 +7,8 @@ export function rejectRequest(response: ServerResponse, status: number, headers 
   if (!response.destroyed) response.writeHead(status, { connection: 'close', ...headers }).end();
 }
 
-export async function readBody(request: IncomingMessage, response: ServerResponse) {
-  if (Number(request.headers['content-length']) > bodyLimit) {
+export async function readBody(request: IncomingMessage, response: ServerResponse, limit = bodyLimit) {
+  if (Number(request.headers['content-length']) > limit) {
     rejectRequest(response, 413);
     return;
   }
@@ -19,7 +19,7 @@ export async function readBody(request: IncomingMessage, response: ServerRespons
   try {
     for await (const chunk of request.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
       length += chunk.length;
-      if (length > bodyLimit) {
+      if (length > limit) {
         rejectRequest(response, 413);
         return;
       }

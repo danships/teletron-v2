@@ -9,7 +9,7 @@ Update the status column when a slice starts or finishes. Dan approves changes t
 | 1     | Hub and first display             | In progress                             |
 | 2     | Scheduling                        | In progress                             |
 | 3     | MCP control plane                 | Implemented, test-hub acceptance passed |
-| 4     | Events and overlays               | Planned                                 |
+| 4     | Events and overlays               | In progress                             |
 | 5     | iPixel panel and animation        | Planned                                 |
 | 6     | Agent-defined sources and history | Planned                                 |
 | 7     | Bridges and actions               | Planned                                 |
@@ -58,7 +58,7 @@ Proposed PR split. This is a starting point for the slice 1 spec, not an approve
 ## 4. Events and overlays
 
 - Events, webhooks, rules and overlays with the priority stack.
-- [Proposed spec and PR breakdown](specs/004-events-and-overlays.md).
+- [Approved spec and PR breakdown](specs/004-events-and-overlays.md).
 
 ## 5. iPixel panel and animation
 

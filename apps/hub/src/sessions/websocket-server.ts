@@ -9,6 +9,9 @@ import type { SourceDefinition } from '../sources/source-types.js';
 import { ScheduleActivation } from '../scheduling/schedule-activation.js';
 import { createMcpHandler, type McpOptions } from '../mcp/http-handler.js';
 import { createSessionListeners } from './session-listeners.js';
+import { routeHttp } from './http-router.js';
+import { createWebhookHandler } from '../webhooks/webhook-handler.js';
+import type { Hook } from '../webhooks/webhook-types.js';
 export function createSessionServer(
   nodes: NodeRepository,
   options: {
@@ -18,6 +21,7 @@ export function createSessionServer(
     sources?: SourceDefinition[];
     onSceneDone?: SceneDoneHandler | undefined;
     mcp?: McpOptions | undefined;
+    webhooks?: Hook[] | undefined;
   } = {}
 ) {
   const log = options.log ?? ((entry) => console.log(JSON.stringify(entry)));
@@ -35,7 +39,8 @@ export function createSessionServer(
   );
   const mcp = options.mcp && createMcpHandler(options.mcp, log, { nodes, registry, scenes: options.scenes, schedules });
   const ws = new WebSocketServer({ noServer: true, maxPayload: 65_536, perMessageDeflate: false });
-  const listeners = createSessionListeners(ws, mcp?.request);
+  const webhooks = makeWebhooks(options.webhooks, log);
+  const listeners = createSessionListeners(ws, routeHttp(mcp?.request, webhooks?.request));
   ws.on('connection', (socket) =>
     attach(socket, {
       nodes,
@@ -57,9 +62,14 @@ export function createSessionServer(
     close: async () => {
       listeners.stopUpgrades();
       await mcp?.close();
+      await webhooks?.close();
       for (const socket of ws.clients) socket.close(1012);
       await new Promise<void>((resolve) => ws.close(() => resolve()));
       await listeners.close();
     },
   };
+}
+
+function makeWebhooks(hooks: Hook[] | undefined, log: Log) {
+  return hooks?.length ? createWebhookHandler(hooks, () => {}, log) : undefined;
 }
