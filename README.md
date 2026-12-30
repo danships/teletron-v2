@@ -8,7 +8,7 @@ Requirements: Node.js 24 and pnpm 11.
 
 ```sh
 pnpm setup
-cp .env.example .env
+[ -f .env ] || cp .env.example .env
 pnpm check
 ```
 
