@@ -8,9 +8,11 @@ Requirements: Node.js 24 and pnpm 11.
 
 ```sh
 pnpm setup
-cp .env.example .env
+[ -f .env ] || cp .env.example .env
 pnpm check
 ```
+
+Copy `.env.example` to `.env` only for first-time setup; keep your existing `.env` if you already have one.
 
 ## Agent workflow
 
