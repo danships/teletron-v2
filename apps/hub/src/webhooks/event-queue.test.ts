@@ -27,3 +27,16 @@ it('refills each hook independently at one token per second', () => {
     vi.useRealTimers();
   }
 });
+
+it('does not lose tokens when wall time moves backwards', () => {
+  vi.useFakeTimers();
+  try {
+    const allow = createRateLimiter();
+    expect(allow('one')).toBe(true);
+    vi.setSystemTime(Date.now() - 60_000);
+    for (let index = 0; index < 9; index++) expect(allow('one')).toBe(true);
+    expect(allow('one')).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -28,9 +28,9 @@ Protect the root `.env` file with mode `0600`. Set these variables on the hub:
 
 Webhook ingress is opt-in. Set `HUB_WEBHOOKS` to a JSON array such as
 `[{"id":"door","type":"door.open","category":"home","secretEnv":"DOOR_WEBHOOK_TOKEN"}]`
-and set the named environment variable to a distinct bearer containing only letters,
+and set the named environment variable to a long random, distinct bearer (for example, generate one with `openssl rand -hex 32`) containing only letters,
 digits, underscores or hyphens. Configure no more than 16 hooks. Missing credentials
-leave the hook unavailable. Send `POST /webhooks/door` with that bearer and a JSON
+leave the hook unavailable. Send `POST /webhooks/door` with that bearer, the `Content-Type: application/json` header, and a JSON
 body such as `{"value":1}`. Keep the environment file and bearer private; do not log
 request bodies or authorization headers at Caddy. Each accepted POST is a new event.
 

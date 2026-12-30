@@ -72,3 +72,41 @@ it('throttles each hook without dispatching the rejected request', async () => {
   expect(await status('{"value":2}')).toBe(429);
   expect(dispatch).toHaveBeenCalledTimes(10);
 });
+
+it('finishes an in-flight request with 429 when shutdown starts', async () => {
+  const { request } = await import('node:http');
+  const handler = createWebhookHandler(
+    [{ id: 'door', type: 'x', category: 'y', secret: 'token' }],
+    () => {},
+    () => {}
+  );
+  const server = createServer(handler.request);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('missing address');
+  const incoming = new Promise<number | undefined>((resolve, reject) => {
+    const outgoing = request(
+      {
+        host: '127.0.0.1',
+        port: address.port,
+        path: '/webhooks/door',
+        method: 'POST',
+        headers: { authorization: 'Bearer token', 'content-type': 'application/json', 'content-length': '11' },
+      },
+      (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      }
+    );
+    outgoing.on('error', reject);
+    outgoing.write('{"value":');
+    server.once('request', () => {
+      const closing = handler.close();
+      outgoing.end('1}');
+      void closing;
+    });
+  });
+  expect(await incoming).toBe(429);
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+});

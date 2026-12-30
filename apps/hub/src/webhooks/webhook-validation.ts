@@ -31,7 +31,7 @@ export function validMedia(request: IncomingMessage) {
 export function createRateLimiter() {
   const buckets = new Map<string, { tokens: number; time: number }>();
   return (id: string) => {
-    const now = Date.now();
+    const now = performance.now();
     const bucket = buckets.get(id) ?? { tokens: 10, time: now };
     bucket.tokens = Math.min(10, bucket.tokens + (now - bucket.time) / 1000);
     bucket.time = now;

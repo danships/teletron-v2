@@ -12,7 +12,14 @@ it('rejects invalid configuration, repeated IDs and shared secrets', () => {
   for (const value of [
     'invalid',
     '[{"id":"BAD"}]',
-    JSON.stringify(Array.from({ length: 17 }, () => ({ id: 'a', type: 'x', category: 'y', secretEnv: 'TOKEN' }))),
+    JSON.stringify(
+      Array.from({ length: 17 }, (_, index) => ({
+        id: 'hook-' + String(index),
+        type: 'x',
+        category: 'y',
+        secretEnv: 'TOKEN',
+      }))
+    ),
   ])
     expect(() => webhookConfiguration({ HUB_WEBHOOKS: value })).toThrow();
   const two = JSON.stringify([
@@ -20,4 +27,6 @@ it('rejects invalid configuration, repeated IDs and shared secrets', () => {
     { id: 'b', type: 'x', category: 'y', secretEnv: 'TWO' },
   ]);
   expect(() => webhookConfiguration({ HUB_WEBHOOKS: two, ONE: 'same', TWO: 'same' })).toThrow();
+  const duplicate = two.replace('"b"', '"a"');
+  expect(() => webhookConfiguration({ HUB_WEBHOOKS: duplicate, ONE: 'one', TWO: 'two' })).toThrow();
 });
