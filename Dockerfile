@@ -17,7 +17,7 @@ COPY apps/node/package.json apps/node/
 COPY packages/protocol/package.json packages/protocol/
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 make g++ >/dev/null
 RUN pnpm install --prod --frozen-lockfile --ignore-scripts --config.engine-strict=false \
-    && npm_config_build_from_source=true npm_config_nodedir=/usr/local pnpm --filter @teletron/hub rebuild better-sqlite3
+    && npm_config_build_from_source=true npm_config_nodedir=/usr/local pnpm --config.engine-strict=false --filter @teletron/hub rebuild better-sqlite3
 
 FROM node:26.15.1-slim
 ENV NODE_ENV=production
@@ -27,4 +27,5 @@ COPY --from=build /app/apps/hub/dist apps/hub/dist/
 COPY --from=build /app/packages/protocol/dist packages/protocol/dist/
 USER node
 CMD ["node", "apps/hub/dist/index.js"]
+
 
