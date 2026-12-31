@@ -64,4 +64,11 @@ it('retains matching cached data on equal-revision replay without inline snapsho
   const previous = displaySceneSetBodySchema.parse({ address: 'pi/hdmi', sceneRev: 1, scene, data });
   const next = displaySceneSetBodySchema.parse({ address: 'pi/hdmi', sceneRev: 1, scene });
   expect(applyScene(previous, next, data[0]!.dataRev.generation, true)?.data).toEqual(data);
+  const restarted = '00000000-0000-4000-8000-000000000002';
+  expect(applyScene(previous, next, restarted, true)?.data).toEqual(data);
+  const webhook = { ...scene, modules: [{ ...scene.modules[0], source: 'webhook.door' }] };
+  const webhookState = displaySceneSetBodySchema.parse({ address: 'pi/hdmi', sceneRev: 1, scene: webhook, data });
+  expect(applyScene(webhookState, { ...webhookState, data: [] }, restarted, true)?.data).toEqual([]);
+  const fresh = [{ ...data[0]!, dataRev: { generation: restarted, sequence: 0 }, data: { value: 7 } }];
+  expect(applyScene(previous, { ...next, data: fresh }, restarted, true)?.data).toEqual(fresh);
 });

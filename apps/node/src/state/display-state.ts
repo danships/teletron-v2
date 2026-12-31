@@ -22,13 +22,19 @@ function reconcileData(state: DisplaySceneSetBody | undefined, next: DisplayScen
   const data = cached.filter((item) => {
     const before = state?.scene.modules.find((module) => module.id === item.moduleId);
     const after = next.scene.modules.find((module) => module.id === item.moduleId);
-    return item.dataRev.generation === generation && before?.source && before.source === after?.source;
+    // Pull-source data can remain visible during a restart; webhook values reset with the hub.
+    return (
+      before?.source &&
+      before.source === after?.source &&
+      (item.dataRev.generation === generation || !before.source.startsWith('webhook.'))
+    );
   });
   for (const item of next.data ?? []) {
     if (item.dataRev.generation !== generation) continue;
     const index = data.findIndex((previous) => previous.moduleId === item.moduleId);
     if (index === -1) data.push(item);
-    else if (data[index]!.dataRev.sequence < item.dataRev.sequence) data[index] = item;
+    else if (data[index]!.dataRev.generation !== generation || data[index]!.dataRev.sequence < item.dataRev.sequence)
+      data[index] = item;
   }
   return data;
 }
