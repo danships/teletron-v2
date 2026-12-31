@@ -114,7 +114,7 @@ const states = (hub: FakeHub) => hub.messages.filter((message) => message.type =
 it.each(['1.0', '1.1'])('AT-SCH09 a 1.1 node uses a %s welcome for scene, resync and completion', async (protocol) => {
   const f = fixture();
   await start(f);
-  expect(f.hub.messages[0]).toMatchObject({ type: 'hello', body: { protocol: '1.1' } });
+  expect(f.hub.messages[0]).toMatchObject({ type: 'hello', body: { protocol: '1.2' } });
   const done = f.registerSceneDone.mock.calls[0]?.[0];
   if (!done) throw new Error('Missing local completion sender');
   f.hub.welcome(generation, protocol);

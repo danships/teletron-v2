@@ -39,7 +39,7 @@ export function createSessionServer(
   );
   const mcp = options.mcp && createMcpHandler(options.mcp, log, { nodes, registry, scenes: options.scenes, schedules });
   const ws = new WebSocketServer({ noServer: true, maxPayload: 65_536, perMessageDeflate: false });
-  const webhooks = makeWebhooks(options.webhooks, log);
+  const webhooks = makeWebhooks(options.webhooks, log, sources);
   const listeners = createSessionListeners(ws, routeHttp(mcp?.request, webhooks?.request));
   ws.on('connection', (socket) =>
     attach(socket, {
@@ -70,6 +70,8 @@ export function createSessionServer(
   };
 }
 
-function makeWebhooks(hooks: Hook[] | undefined, log: Log) {
-  return hooks?.length ? createWebhookHandler(hooks, () => {}, log) : undefined;
+function makeWebhooks(hooks: Hook[] | undefined, log: Log, sources: SourceRunner) {
+  return hooks?.length
+    ? createWebhookHandler(hooks, (event) => sources.webhook(event.origin, event.value), log)
+    : undefined;
 }

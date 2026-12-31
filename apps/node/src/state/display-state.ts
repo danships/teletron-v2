@@ -7,8 +7,13 @@ export function resumeState(state?: DisplaySceneSetBody): ResumeState {
   };
 }
 
-export function applyScene(state: DisplaySceneSetBody | undefined, next: DisplaySceneSetBody, generation: string) {
-  if (state && next.sceneRev <= state.sceneRev) return;
+export function applyScene(
+  state: DisplaySceneSetBody | undefined,
+  next: DisplaySceneSetBody,
+  generation: string,
+  allowEqual = false
+) {
+  if (state && (next.sceneRev < state.sceneRev || (next.sceneRev === state.sceneRev && !allowEqual))) return;
   return { ...next, data: next.data?.filter(({ dataRev }) => dataRev.generation === generation) ?? [] };
 }
 

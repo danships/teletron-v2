@@ -4,6 +4,7 @@ import type { SourceDefinition } from '../sources/source-types.js';
 import { youtubeFollowersSource } from '../sources/youtube-followers-adapter.js';
 import { weatherConfiguration } from './weather.js';
 import { youtubeConfiguration } from './youtube.js';
+import { validateWebhookSources, webhookConfiguration } from './webhooks.js';
 
 export async function configureSources(
   scenes: SceneRepository,
@@ -12,9 +13,11 @@ export async function configureSources(
 ) {
   const weather = weatherConfiguration(environment);
   const youtube = youtubeConfiguration(environment);
+  const hooks = webhookConfiguration(environment);
   await scenes.configureValidation((scene) => {
     weather.validateScene(scene);
     youtube.validateScene(scene);
+    validateWebhookSources(scene, hooks);
   });
   const sources: SourceDefinition[] = [];
   if (weather.coordinates) sources.push(openMeteoSource(weather.coordinates, fetchers.weather));
