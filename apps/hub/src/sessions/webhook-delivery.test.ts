@@ -35,9 +35,12 @@ it('AT-EVT02 delivers posts to a 1.2 display and projects on legacy takeover and
     ]);
     expect(await post(13)).toBe(202);
     await vi.waitFor(() =>
-      expect(
-        modern.some((frame) => frame.type === 'display.data.update' && JSON.stringify(frame.body).includes('13'))
-      ).toBe(true)
+      expect(modern).toContainEqual(
+        expect.objectContaining({
+          type: 'display.data.update',
+          body: expect.objectContaining({ moduleId: 'clock', data: { value: 13 } }),
+        })
+      )
     );
     const closed = once(first, 'close');
     const legacy = await f.connect();

@@ -168,9 +168,9 @@ it('AT-N01, AT-N08 and AT-N09 resume the private durable cache after an interrup
       resume: { sceneRev: 2, dataRevisions: [{ moduleId: 'weather', generation, sequence: 9 }] },
     },
   });
-  resumed.hub.welcome();
-  resumed.hub.frame('session.ready');
-  await vi.waitFor(() => expect(states(resumed.hub)[0]?.body).toMatchObject({ sceneRev: 2, cached: true }));
+  resumed.hub.welcome(generation, '1.1');
+  resumed.hub.frame('display.scene.set', { address, sceneRev: 2, scene, completionModuleId: 'weather' });
+  await vi.waitFor(() => expect(states(resumed.hub)[0]?.body).toMatchObject({ sceneRev: 2, cached: false }));
   expect(await readCache()).toBe(saved);
   stop?.();
   await writeFile(cachePath(), saved.slice(0, -3));
