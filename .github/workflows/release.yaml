@@ -1,0 +1,55 @@
+name: Publish release
+
+on:
+  push:
+    tags: ['V*']
+
+permissions: {}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate tag
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          node --input-type=module <<'EOF'
+          import { appendFileSync } from 'node:fs';
+          import { imageTag } from './scripts/release/version.mjs';
+          const tag = imageTag(process.env.TAG);
+          if (tag) {
+            const image = `ghcr.io/${process.env.REPOSITORY.toLowerCase()}:${tag}`;
+            appendFileSync(process.env.GITHUB_OUTPUT, `image=${image}\n`);
+          }
+          EOF
+      - name: Log in to GHCR
+        if: steps.version.outputs.image != ''
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and publish
+        if: steps.version.outputs.image != ''
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          tags: ${{ steps.version.outputs.image }}
+      - name: Create release
+        if: steps.version.outputs.image != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          IMAGE: ${{ steps.version.outputs.image }}
+        run: gh release create "$TAG" --verify-tag --title "$TAG" --notes "Docker image: \`$IMAGE\`"

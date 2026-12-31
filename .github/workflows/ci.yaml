@@ -21,6 +21,10 @@ jobs:
         run: |
           bash -n scripts/preview/smoke.sh
           node --test scripts/preview-lifecycle.test.mjs
+      - name: Verify release tag validation
+        run: node --test scripts/release/version.test.mjs
+      - name: Build production image without publishing
+        run: docker build -f Dockerfile -t teletron:verification .
       - name: Build and verify preview
         run: |
           docker build -f Dockerfile.preview -t teletron-preview:smoke .
@@ -86,3 +90,4 @@ jobs:
           apps/hub/integration/agent-credentials.test.ts apps/hub/integration/mcp-node-tools.test.ts
           apps/hub/integration/mcp-schedule-tools.test.ts apps/hub/integration/mcp-schedule-history.test.ts
           apps/hub/integration/control.test.ts
+
