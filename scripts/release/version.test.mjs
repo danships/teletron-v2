@@ -8,7 +8,16 @@ test('accepts uppercase V followed by a semantic version', () => {
 });
 
 test('rejects malformed, lowercase, and non-version refs', () => {
-  for (const tag of ['v1.2.3', 'main', 'V1.2', 'V01.2.3', 'V1.2.3-01', 'V1.2.3+', 'V1.2.3/other', `V1.2.3-${'a'.repeat(130)}`]) {
+  for (const tag of [
+    'v1.2.3',
+    'main',
+    'V1.2',
+    'V01.2.3',
+    'V1.2.3-01',
+    'V1.2.3+',
+    'V1.2.3/other',
+    `V1.2.3-${'a'.repeat(130)}`,
+  ]) {
     assert.equal(imageTag(tag), null, tag);
   }
 });

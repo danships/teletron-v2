@@ -52,4 +52,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           IMAGE: ${{ steps.version.outputs.image }}
-        run: gh release create "$TAG" --verify-tag --title "$TAG" --notes "Docker image: \`$IMAGE\`"
+        run: |
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes "Docker image: \`$IMAGE\`"

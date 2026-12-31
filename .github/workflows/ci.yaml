@@ -90,4 +90,3 @@ jobs:
           apps/hub/integration/agent-credentials.test.ts apps/hub/integration/mcp-node-tools.test.ts
           apps/hub/integration/mcp-schedule-tools.test.ts apps/hub/integration/mcp-schedule-history.test.ts
           apps/hub/integration/control.test.ts
-
