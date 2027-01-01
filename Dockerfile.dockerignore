@@ -1,0 +1,17 @@
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!.npmrc
+!tsconfig*.json
+!apps/
+!apps/**/package.json
+!apps/**/tsconfig.json
+!apps/**/src/**
+!packages/
+!packages/**/package.json
+!packages/**/tsconfig.json
+!packages/**/src/**
+!scripts/
+!scripts/preview/
+!scripts/preview/*.mjs
