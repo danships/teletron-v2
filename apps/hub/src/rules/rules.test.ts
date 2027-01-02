@@ -32,6 +32,37 @@ describe('rules and targeting', () => {
       rulesSchema.safeParse(Array.from({ length: 65 }, (_, index) => ({ id: `rule-${index}`, config: rule }))).success
     ).toBe(false);
   });
+  it('accepts minimal and full rules and rejects malformed nested documents', () => {
+    const minimal = {
+      ...rule,
+      addresses: ['pi/main'],
+      tags: [],
+      overlay: { target: 'web', text: 'x' },
+      priority: 1,
+      displayMs: 1000,
+      expiryMs: 1000,
+    };
+    const full = { ...rule, escalation: { intervalMs: 5000, ceiling: 100 } };
+    expect(ruleSchema.safeParse(minimal).success).toBe(true);
+    expect(ruleSchema.safeParse(full).success).toBe(true);
+    const missing = Object.fromEntries(Object.entries(rule).filter(([key]) => key !== 'enabled'));
+    for (const invalid of [
+      missing,
+      { ...rule, enabled: 'yes' },
+      { ...rule, displayMs: 2000, expiryMs: 1000 },
+      { ...full, escalation: { intervalMs: 5000, ceiling: 10 } },
+      { ...rule, overlay: { ...rule.overlay, extra: true } },
+      { ...full, escalation: { ...full.escalation, extra: true } },
+    ]) {
+      expect(ruleSchema.safeParse(invalid).success).toBe(false);
+    }
+    expect(
+      rulesSchema.safeParse([
+        { id: 'one', config: rule },
+        { id: 'one', config: rule },
+      ]).success
+    ).toBe(false);
+  });
   it('matches exactly, unions selectors, deduplicates and sorts', () => {
     const result = resolveTargets(
       [
