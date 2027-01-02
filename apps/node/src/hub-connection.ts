@@ -134,6 +134,7 @@ class HubSession {
   private report: ReturnType<typeof setInterval> | undefined;
   private pending = Promise.resolve();
   private applied = false;
+  private reconcileScene = true;
 
   constructor(
     private readonly socket: Socket,
@@ -233,6 +234,7 @@ class HubSession {
     if (message.type === 'welcome') return this.authenticate(message.body, hello);
     if (!this.welcome) return;
     if (message.type === 'session.ready' && !this.report) {
+      this.reconcileScene = false;
       if (!this.applied) this.ack();
       this.report = setInterval(() => this.ack(), 60_000);
       this.hooks.ready();
@@ -257,7 +259,10 @@ class HubSession {
       message.type === 'display.scene.set'
         ? this.receiveScene(message.body, generation)
         : applyData(state, message.body, generation);
-    if (next === 'resync') return this.send('display.resync', { address });
+    if (next === 'resync') {
+      this.reconcileScene = true;
+      return this.send('display.resync', { address });
+    }
     if (!next) {
       if (message.type === 'display.scene.set' && message.body.sceneRev === state?.sceneRev) this.hooks.changed();
       return;
@@ -271,7 +276,8 @@ class HubSession {
 
   private receiveScene(body: DisplaySceneSetBody, generation: string) {
     const { completionModuleId, ...scene } = body;
-    const next = applyScene(this.display.state, scene, generation);
+    const next = applyScene(this.display.state, scene, generation, this.reconcileScene);
+    this.reconcileScene = false;
     if (!next && this.display.state?.sceneRev !== body.sceneRev) return next;
     if (!completionModuleId || !supportsSceneCompletion(this.welcome?.protocol)) this.completion = undefined;
     else if (this.completion?.body.sceneRev !== body.sceneRev || this.completion.body.moduleId !== completionModuleId)

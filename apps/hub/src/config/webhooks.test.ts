@@ -1,7 +1,17 @@
 import { expect, it } from 'vitest';
-import { webhookConfiguration } from './webhooks.js';
+import { validateWebhookSources, webhookConfiguration } from './webhooks.js';
+import { scene } from '../scenes/scene.fixture.js';
+import { sceneSchema } from '@teletron/protocol';
 
 const hooks = JSON.stringify([{ id: 'door', type: 'door.open', category: 'home', secretEnv: 'DOOR_TOKEN' }]);
+it('allows authoring only configured webhook source IDs', () => {
+  const parsed = sceneSchema.parse({
+    ...scene,
+    modules: [{ ...scene.modules[0], mode: 'data', source: 'webhook.door' }],
+  });
+  expect(() => validateWebhookSources(parsed, webhookConfiguration({ HUB_WEBHOOKS: hooks }))).not.toThrow();
+  expect(() => validateWebhookSources(parsed, [])).toThrow();
+});
 it('loads opt-in named hooks and resolves secrets', () => {
   expect(webhookConfiguration({})).toEqual([]);
   expect(webhookConfiguration({ HUB_WEBHOOKS: hooks, DOOR_TOKEN: 'secret' })).toEqual([

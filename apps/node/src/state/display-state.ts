@@ -7,9 +7,36 @@ export function resumeState(state?: DisplaySceneSetBody): ResumeState {
   };
 }
 
-export function applyScene(state: DisplaySceneSetBody | undefined, next: DisplaySceneSetBody, generation: string) {
-  if (state && next.sceneRev <= state.sceneRev) return;
-  return { ...next, data: next.data?.filter(({ dataRev }) => dataRev.generation === generation) ?? [] };
+export function applyScene(
+  state: DisplaySceneSetBody | undefined,
+  next: DisplaySceneSetBody,
+  generation: string,
+  allowEqual = false
+) {
+  if (state && (next.sceneRev < state.sceneRev || (next.sceneRev === state.sceneRev && !allowEqual))) return;
+  return { ...next, data: reconcileData(state, next, generation) };
+}
+
+function reconcileData(state: DisplaySceneSetBody | undefined, next: DisplaySceneSetBody, generation: string) {
+  const cached = state?.sceneRev === next.sceneRev ? (state.data ?? []) : [];
+  const data = cached.filter((item) => {
+    const before = state?.scene.modules.find((module) => module.id === item.moduleId);
+    const after = next.scene.modules.find((module) => module.id === item.moduleId);
+    // Pull-source data can remain visible during a restart; webhook values reset with the hub.
+    return (
+      before?.source &&
+      before.source === after?.source &&
+      (item.dataRev.generation === generation || !before.source.startsWith('webhook.'))
+    );
+  });
+  for (const item of next.data ?? []) {
+    if (item.dataRev.generation !== generation) continue;
+    const index = data.findIndex((previous) => previous.moduleId === item.moduleId);
+    if (index === -1) data.push(item);
+    else if (data[index]!.dataRev.generation !== generation || data[index]!.dataRev.sequence < item.dataRev.sequence)
+      data[index] = item;
+  }
+  return data;
 }
 
 export function applyData(state: DisplaySceneSetBody | undefined, next: DisplayDataUpdateBody, generation: string) {

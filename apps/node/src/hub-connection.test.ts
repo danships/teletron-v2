@@ -8,6 +8,7 @@ import { sessionMessageSchema } from '@teletron/protocol';
 import { startNode } from './hub-connection.js';
 import { ReconnectPolicy } from './reconnect-policy.js';
 import { nextState, readStates } from './renderer/sse.fixture.js';
+import { assertCachedResume, seedCache } from './cache-resume.fixture.js';
 
 const nodeId = '00000000-0000-4000-8000-000000000001';
 const generation = '00000000-0000-4000-8000-000000000002';
@@ -114,7 +115,7 @@ const states = (hub: FakeHub) => hub.messages.filter((message) => message.type =
 it.each(['1.0', '1.1'])('AT-SCH09 a 1.1 node uses a %s welcome for scene, resync and completion', async (protocol) => {
   const f = fixture();
   await start(f);
-  expect(f.hub.messages[0]).toMatchObject({ type: 'hello', body: { protocol: '1.1' } });
+  expect(f.hub.messages[0]).toMatchObject({ type: 'hello', body: { protocol: '1.2' } });
   const done = f.registerSceneDone.mock.calls[0]?.[0];
   if (!done) throw new Error('Missing local completion sender');
   f.hub.welcome(generation, protocol);
@@ -139,12 +140,9 @@ it.each(['1.0', '1.1'])('AT-SCH09 a 1.1 node uses a %s welcome for scene, resync
 });
 
 async function seed(f: ReturnType<typeof fixture>, revision: number) {
-  await start(f);
-  f.hub.welcome();
-  f.hub.scene(revision);
-  await vi.waitFor(() => expect(states(f.hub)).toHaveLength(1));
-  stop?.();
+  await seedCache(() => start(f), f.hub, revision, stopNode);
 }
+const stopNode = () => stop?.();
 
 it('AT-N01, AT-N08 and AT-N09 resume the private durable cache after an interrupted write', async () => {
   await mkdir(directory, { mode: 0o755 });
@@ -168,11 +166,13 @@ it('AT-N01, AT-N08 and AT-N09 resume the private durable cache after an interrup
       resume: { sceneRev: 2, dataRevisions: [{ moduleId: 'weather', generation, sequence: 9 }] },
     },
   });
-  resumed.hub.welcome();
-  resumed.hub.frame('session.ready');
-  await vi.waitFor(() => expect(states(resumed.hub)[0]?.body).toMatchObject({ sceneRev: 2, cached: true }));
+  resumed.hub.welcome(generation, '1.1');
+  resumed.hub.frame('display.scene.set', { address, sceneRev: 2, scene, completionModuleId: 'weather' });
+  await vi.waitFor(() => expect(states(resumed.hub)[0]?.body).toMatchObject({ sceneRev: 2, cached: false }));
   expect(await readCache()).toBe(saved);
   stop?.();
+  const noReplay = fixture();
+  await assertCachedResume(() => start(noReplay), noReplay.hub, stopNode);
   await writeFile(cachePath(), saved.slice(0, -3));
   const corrupt = fixture();
   await start(corrupt);

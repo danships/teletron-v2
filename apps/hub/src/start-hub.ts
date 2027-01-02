@@ -1,4 +1,4 @@
-import { webhookConfiguration } from './config/webhooks.js';
+import { validateWebhookSources, webhookConfiguration } from './config/webhooks.js';
 import { configureSources } from './config/sources.js';
 import { createDatabase } from './db/database.js';
 import { createSessionServer } from './sessions/websocket-server.js';
@@ -28,6 +28,7 @@ export async function startHub(options: HubOptions) {
 async function serveHub(database: Database, options: HubOptions) {
   const production = options.mode === 'production' ? options : undefined;
   const sources = production ? await configureSources(database.scenes, production.environment) : [];
+  if (!production) await database.scenes.configureValidation((scene) => validateWebhookSources(scene, []));
   const host = production?.mcpHost;
   const sessions = createSessionServer(database.nodes, {
     scenes: database.scenes,

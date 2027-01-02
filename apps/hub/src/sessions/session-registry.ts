@@ -105,9 +105,19 @@ export class SessionRegistry {
     }
   }
   private subscribe(session: Session, scene: DisplaySceneSetBody, replayed: boolean) {
+    const visible =
+      session.protocol === '1.0' || session.protocol === '1.1'
+        ? {
+            ...scene,
+            scene: {
+              ...scene.scene,
+              modules: scene.scene.modules.filter((module) => !module.source?.startsWith('webhook.')),
+            },
+          }
+        : scene;
     this.sources?.set(
       `${session.id}:${scene.address}`,
-      scene,
+      visible,
       (body) => session.send(envelope('display.data.update', body)),
       replayed
     );

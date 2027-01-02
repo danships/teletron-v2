@@ -15,6 +15,7 @@ import { SceneRepository } from '../scenes/scene-repository.js';
 import type { SceneRecord } from '../scenes/scene-record.js';
 import type { SourceDefinition } from '../sources/source-types.js';
 import type { McpOptions } from '../mcp/http-handler.js';
+import type { Hook } from '../webhooks/webhook-types.js';
 export function frame<T = Record<string, never>>(type: string, body: T = {} as T) {
   return { v: 1, id: randomUUID(), ts: Date.now(), type, body };
 }
@@ -45,10 +46,27 @@ function makeScenes(nodes: NodeRepository) {
     sceneRows,
   };
 }
+function makeHello(nodeId: string, nodeName: string, token: string) {
+  return frame('hello', {
+    nodeId,
+    nodeName,
+    token,
+    agentVersion: 'test',
+    protocol: '1.0',
+    manifest: {
+      revision: 1,
+      kind: 'pi',
+      limits: { maxJsonBytes: 65_536, maxBinaryBytes: 65_536 },
+      capabilities: [capability, { ...capability, instance: 'other', scope: 'shared' }],
+    },
+    resume: { sceneRev: null, dataRevisions: [] },
+  });
+}
 export async function fixture(
   sources: SourceDefinition[] = [],
   onSceneDone?: (session: Session, body: DisplaySceneDoneBody) => void,
-  mcp?: McpOptions | false
+  mcp?: McpOptions | false,
+  webhooks?: Hook[]
 ) {
   const credential = createCredential(
     ['hdmi', 'other'].map((instance) => ({ type: 'display:web', instance, scope: 'local' }))
@@ -62,7 +80,15 @@ export async function fixture(
   const { scenes, sceneStorage, sceneRows } = makeScenes(nodes);
   const cleanup: Mock<(id: string) => void> = vi.fn();
   const log: Mock<(entry: Record<string, string | number>) => void> = vi.fn();
-  const server = createSessionServer(nodes, { cleanup, log, scenes, sources, onSceneDone, mcp: mcp || undefined });
+  const server = createSessionServer(nodes, {
+    cleanup,
+    log,
+    scenes,
+    sources,
+    onSceneDone,
+    mcp: mcp || undefined,
+    webhooks,
+  });
   await server.listen(0, mcp === undefined);
   const address = server.http.address();
   if (!address || typeof address === 'string') throw new Error('No port');
@@ -71,21 +97,7 @@ export async function fixture(
     const socket = new WebSocket(`ws://127.0.0.1:${address.port}${path}`, { autoPong: false });
     return once(socket, 'open').then(() => socket);
   };
-  const hello = () =>
-    frame('hello', {
-      nodeId: node.node_id,
-      nodeName: node.name,
-      token: credential.token,
-      agentVersion: 'test',
-      protocol: '1.0',
-      manifest: {
-        revision: 1,
-        kind: 'pi',
-        limits: { maxJsonBytes: 65_536, maxBinaryBytes: 65_536 },
-        capabilities: [capability, { ...capability, instance: 'other', scope: 'shared' }],
-      },
-      resume: { sceneRev: null, dataRevisions: [] },
-    });
+  const hello = () => makeHello(node.node_id, node.name, credential.token);
   const login = async (input = hello()) => {
     const socket = await connect();
     await request(socket, input);

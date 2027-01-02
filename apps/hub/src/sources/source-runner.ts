@@ -8,6 +8,7 @@ import { sourceValueSchema } from './source-types.js';
 export class SourceRunner {
   private readonly states: Map<SourceId, SourceState>;
   private readonly subscriptions = new SourceSubscriptions();
+  private readonly webhookValues = new Map<string, Pick<SourceState, 'value' | 'revision'>>();
   private sequence = 0;
   constructor(
     private readonly generation: string,
@@ -22,6 +23,7 @@ export class SourceRunner {
   set(key: string, scene: VisibleScene, send: SendData, replayed = false) {
     const previous = this.subscriptions.get(key);
     this.subscriptions.set(key, scene, send);
+    this.replayWebhooks(scene, send, replayed);
     for (const [id, state] of this.states) {
       const current = scene.scene.modules.some((module) => module.source === id);
       const was = Boolean(previous && previous.scene.scene.modules.some((module) => module.source === id));
@@ -30,6 +32,9 @@ export class SourceRunner {
       if (!replayed) this.emit({ scene, send }, id, state);
       if (!was && this.count(id) === 1) this.start(state);
     }
+  }
+  private replayWebhooks(scene: VisibleScene, send: SendData, replayed: boolean) {
+    if (!replayed) for (const [id, state] of this.webhookValues) this.emit({ scene, send }, id, state);
   }
   private start(state: SourceState) {
     this.log({ event: 'source.subscribed', sourceId: state.definition.id, count: this.count(state.definition.id) });
@@ -45,11 +50,21 @@ export class SourceRunner {
   }
   snapshots(scene: VisibleScene) {
     return scene.scene.modules.flatMap((module) => {
-      const state = module.source ? this.states.get(module.source) : undefined;
+      const state = module.source
+        ? (this.states.get(module.source) ?? this.webhookValues.get(module.source))
+        : undefined;
       return state?.value && state.revision
         ? [{ moduleId: module.id, data: state.value, dataRev: state.revision }]
         : [];
     });
+  }
+  webhook(id: string, value: number) {
+    const source = `webhook.${id}`;
+    const previous = this.webhookValues.get(source);
+    if (previous?.value?.['value'] === value) return;
+    const state = { value: { value }, revision: { generation: this.generation, sequence: ++this.sequence } };
+    this.webhookValues.set(source, state);
+    for (const subscription of this.subscriptions.forSource(source)) this.emit(subscription, source, state);
   }
   expressionInputs(now: number) {
     return projectExpressionInputs(this.states, now);
@@ -117,7 +132,7 @@ export class SourceRunner {
     for (const subscription of this.subscriptions.forSource(state.definition.id))
       this.emit(subscription, state.definition.id, state);
   }
-  private emit({ scene, send }: Subscription, id: string, state: SourceState) {
+  private emit({ scene, send }: Subscription, id: string, state: Pick<SourceState, 'value' | 'revision'>) {
     if (!state.value || !state.revision) return;
     for (const module of scene.scene.modules)
       if (module.source === id)

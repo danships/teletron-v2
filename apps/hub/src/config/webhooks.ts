@@ -1,4 +1,13 @@
 import { z } from 'zod';
+import type { Scene } from '@teletron/protocol';
+import type { Hook } from '../webhooks/webhook-types.js';
+
+export function validateWebhookSources(scene: Scene, hooks: Hook[]) {
+  for (const module of scene.modules) {
+    if (module.source?.startsWith('webhook.') && !hooks.some((hook) => `webhook.${hook.id}` === module.source))
+      throw new Error('Webhook source is not configured');
+  }
+}
 
 export const webhookConfigurationSchema = z
   .array(
