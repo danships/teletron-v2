@@ -101,3 +101,4 @@ This folder holds the architecture decisions for Teletron. The source for ADR-00
 
 - If agents may ever trigger actions that require confirmation (ADR-032). The default is no.
   | [ADR-082](0082-validate-release-versions.md) | Validate release versions before publishing | Proposed |
+  | [ADR-083](0083-reuse-validation-for-rule-targeting.md) | Reuse validation for rule targeting | Proposed |
